@@ -303,7 +303,7 @@ auto CTrustController::DoNonCombatTick(const timer::time_point tick) -> Task<voi
             const auto  new_pos = sidestepPosition(PTrust->loc.p, POtherTrust->loc.p, amount);
 
             if (PTrust->PAI->PathFind->ValidPosition(new_pos) &&
-                PTrust->PAI->PathFind->PathAround(new_pos, desiredFollowDistance, PATHFLAG_RUN))
+                PTrust->PAI->PathFind->PathTo(new_pos, PATHFLAG_RUN))
             {
                 PTrust->PAI->PathFind->FollowPath(m_Tick);
             }

@@ -2,6 +2,8 @@
 -- ID: 15533
 -- Item: Chocobo Whistle
 -----------------------------------
+require('scripts/globals/hobbies/chocobo_raising/whistle')
+-----------------------------------
 ---@type TItem
 local itemObject = {}
 

@@ -32,6 +32,7 @@ zoneObject.onInitialize = function(zone)
 
     local pos = { x = 6.227, y = -4, z = 71.940, rot = 128 }
     xi.xispteleport.spawnFrog(zone, pos)
+    zone:registerCuboidTriggerArea(493, -12.7, -6.6, -16.4, 9.8, 0.1, 1.8) -- Boat boarding area
 end
 
 zoneObject.onZoneIn = function(player, prevZone)
@@ -43,7 +44,7 @@ zoneObject.onZoneIn = function(player, prevZone)
         player:getZPos() == 0
     then
         if
-            player:hasKeyItem(xi.ki.FERRY_TICKET) and
+            player:hasKeyItem(xi.keyItem.FERRY_TICKET) and
             (prevZone == xi.zone.SHIP_BOUND_FOR_MHAURA or
             prevZone == xi.zone.OPEN_SEA_ROUTE_TO_MHAURA or
             prevZone == xi.zone.SHIP_BOUND_FOR_MHAURA_PIRATES)
@@ -62,7 +63,7 @@ zoneObject.onConquestUpdate = function(zone, updatetype, influence, owner, ranki
     xi.conquest.onConquestUpdate(zone, updatetype, influence, owner, ranking, isConquestAlliance)
 end
 
-zoneObject.onTransportEvent = function(player, prevZoneId, transportId)
+zoneObject.onTransportEvent = function(player, prevZoneId, transportName)
     if player:isInEvent() then
         return
     end
@@ -73,8 +74,8 @@ zoneObject.onTransportEvent = function(player, prevZoneId, transportId)
     then
         if
             xi.settings.main.ENABLE_TOAU == 1 and
-            player:hasKeyItem(xi.ki.BOARDING_PERMIT) and
-            player:hasKeyItem(xi.ki.FERRY_TICKET)
+            player:hasKeyItem(xi.keyItem.BOARDING_PERMIT) and
+            player:hasKeyItem(xi.keyItem.FERRY_TICKET)
         then
             player:startEvent(200, {
                 isHidden = true,
@@ -86,10 +87,10 @@ zoneObject.onTransportEvent = function(player, prevZoneId, transportId)
             })
         else
             player:startEvent(204)
-            player:messageSpecial(ID.text.DO_NOT_POSSESS, xi.ki.BOARDING_PERMIT)
+            player:messageSpecial(ID.text.DO_NOT_POSSESS, xi.keyItem.BOARDING_PERMIT)
         end
     else
-        if player:hasKeyItem(xi.ki.FERRY_TICKET) then
+        if player:hasKeyItem(xi.keyItem.FERRY_TICKET) then
             player:startEvent(200, {
                 isHidden = true,
                 flags    = bit.bor(

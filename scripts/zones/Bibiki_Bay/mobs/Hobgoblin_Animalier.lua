@@ -2,6 +2,8 @@
 -- Area: Bibiki Bay
 --  Mob: Hypnos Eft
 -----------------------------------
+mixins = { require('scripts/mixins/pet_resummon') }
+-----------------------------------
 ---@type TMobEntity
 local entity = {}
 

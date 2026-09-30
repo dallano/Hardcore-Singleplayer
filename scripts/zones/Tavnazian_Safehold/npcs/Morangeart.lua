@@ -88,7 +88,7 @@ end
 
 entity.onEventFinish = function(player, csid, option)
     if csid == 521 then
-        npcUtil.giveKeyItem(player, xi.ki.MONARCH_BEARD)
+        npcUtil.giveKeyItem(player, xi.keyItem.MONARCH_BEARD)
         player:setCharVar('[ENM]MonarchBeard', VanadielTime() + (xi.settings.main.ENM_COOLDOWN * 3600)) -- Current time + (ENM_COOLDOWN*1hr in seconds)
     end
 end

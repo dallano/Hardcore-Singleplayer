@@ -28,6 +28,8 @@ zoneObject.onInitialize = function(zone)
     xi.xispal.onBlackMageInitialize(zone)
     xi.xispal.onPaladinInitialize(zone)
     xi.xispal.onDarkKnightInitialize(zone)
+
+    zone:registerCuboidTriggerArea(416, 235.43, -6.8, 53.05, 263.51, -1.0, 85.3, -2.3562) -- Jeuno airship boarding area, off-axis
 end
 
 zoneObject.onZoneIn = function(player, prevZone)
@@ -46,10 +48,15 @@ zoneObject.onZoneIn = function(player, prevZone)
 end
 
 zoneObject.onConquestUpdate = function(zone, updatetype, influence, owner, ranking, isConquestAlliance)
-    xi.conquest.onConquestUpdate(zone, updatetype, influence, owner, ranking, isConquestAlliance)
+    xi.conquest.onNonRegionConquestUpdate(zone, updatetype, ranking, isConquestAlliance)
 end
 
-zoneObject.onTransportEvent = function(player, prevZoneId, transportId)
+zoneObject.onTransportEvent = function(player, prevZoneId, transportName)
+    if not player:hasKeyItem(xi.keyItem.AIRSHIP_PASS) then
+        player:startEvent(10003)
+        return
+    end
+
     player:startEvent(10002, {
         isHidden = true,
         flags    = bit.bor(

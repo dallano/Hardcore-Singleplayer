@@ -8,7 +8,7 @@ require('scripts/missions/amk/helpers')
 local zoneObject = {}
 
 zoneObject.onInitialize = function(zone)
-    xi.beastmenTreasure.updatePeddlestox(xi.zone.YUHTUNGA_JUNGLE, ID.npc.PEDDLESTOX)
+    xi.beastmenTreasure.updatePeddlestox(xi.zone.WESTERN_ALTEPA_DESERT, ID.npc.PEDDLESTOX)
 
     local pos = { x = -240, y = 0, z = -650 }
     xi.customspawn.spawnQM(zone, pos, zones[xi.zone.WESTERN_ALTEPA_DESERT].mob.KING_VINEGARROON)

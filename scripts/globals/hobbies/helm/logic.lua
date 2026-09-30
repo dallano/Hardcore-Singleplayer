@@ -44,14 +44,100 @@ local breakMods =
     [xi.helmType.EXCAVATION] = nil,
 }
 
+local function getDropWeight(player, zoneId, zoneInfo, drop)
+    local itemId = drop[2]
+    local weight = drop[1]
+
+    -- Daily caps reduce one item's weight per obtain and reset on zone-in after JST midnight.
+    local limit = zoneInfo.dailyCap and zoneInfo.dailyCap[itemId]
+    if limit then
+        local obtained = player:getCharVar(string.format('[HELM]DailyCap[%u][%u]', zoneId, itemId))
+        if obtained >= limit then
+            return 0
+        end
+
+        weight = math.floor(weight / (obtained + 1))
+    end
+
+    -- Depletion reduces every pool member's weight using a shared count that resets on zoning.
+    local depletion = zoneInfo.depletion
+    if depletion and utils.contains(itemId, depletion.pool) then
+        local obtained = player:getCharVar(string.format('[HELM][Depletion][%u]', zoneId))
+        if obtained >= depletion.max then
+            return 0
+        end
+
+        weight = math.floor(weight * (depletion.max - obtained) / depletion.max)
+    end
+
+    return weight
+end
+
+local function incrementDailyCap(player, zoneId, zoneInfo, itemId)
+    local dailyCap = zoneInfo.dailyCap
+    local limit    = dailyCap and dailyCap[itemId]
+    if not limit then
+        return
+    end
+
+    local capVar   = string.format('[HELM]DailyCap[%u][%u]', zoneId, itemId)
+    local resetVar = string.format('[HELM]DailyCap[%u][ResetTime]', zoneId)
+    local obtained = math.min(player:getCharVar(capVar) + 1, limit)
+
+    if player:getCharVar(resetVar) == 0 then
+        player:setCharVar(resetVar, JstMidnight())
+    end
+
+    player:setCharVar(capVar, obtained)
+end
+
+local function incrementDepletion(player, zoneId, zoneInfo, itemId)
+    local depletion = zoneInfo.depletion
+    if not depletion or not utils.contains(itemId, depletion.pool) then
+        return
+    end
+
+    local depletionVar = string.format('[HELM][Depletion][%u]', zoneId)
+    local obtained     = math.min(player:getCharVar(depletionVar) + 1, depletion.max)
+
+    player:setCharVar(depletionVar, obtained)
+end
+
+local function hasCampPenalty(player, npc, helmType)
+    local positionIndex = npc:getLocalVar('[HELM]PositionIndex')
+    if positionIndex == 0 then
+        return false
+    end
+
+    local penaltyVar   = string.format('[HELM][%u]Penalty', helmType)
+    local penaltyValue = player:getCharVar(penaltyVar)
+    if penaltyValue == 0 then
+        return false
+    end
+
+    if penaltyValue == positionIndex then
+        return true
+    end
+
+    -- Reaching a different HELM position clears the previous camp penalty.
+    player:setCharVar(penaltyVar, 0)
+    return false
+end
+
 ---@param player CBaseEntity
+---@param npc CBaseEntity
 ---@param info table
 ---@param helmType xi.helmType
 ---@return boolean
-local function doesToolBreak(player, info, helmType)
+local function doesToolBreak(player, npc, info, helmType)
     local roll        = math.randomFloat(0, 100)
     local mods        = breakMods[helmType]
     local breakChance = 0 -- Phalanx, tools don't break
+
+    -- Camp penalties and gear reductions are independent multipliers.
+    if hasCampPenalty(player, npc, helmType) then
+        breakChance = breakChance * info.campMultiplier
+    end
 
     if mods and mods[1] and mods[2] then
         local nqMultiplier = 0.893 ^ math.max(player:getMod(mods[1]), 0)
@@ -70,7 +156,8 @@ end
 
 local function pickItem(player, info)
     local zoneId   = player:getZoneID()
-    local minLevel = info.zone[zoneId].minLevel or 0
+    local zoneInfo = info.zone[zoneId]
+    local minLevel = zoneInfo.minLevel or 0
 
     -- some zones award nothing below a level requirement, the tool still breaks
     if player:getMainLvl() < minLevel then
@@ -78,17 +165,19 @@ local function pickItem(player, info)
     end
 
     -- found nothing
-    if math.randomFloat(0, 100) >= info.zone[zoneId].obtainRate then
+    if math.randomFloat(0, 100) >= zoneInfo.obtainRate then
         return 0
     end
 
     -- possible drops
-    local drops = info.zone[zoneId].drops
+    local drops   = zoneInfo.drops
+    local weights = {}
 
     -- sum weights
     local sum = 0
     for i = 1, #drops do
-        sum = sum + drops[i][1]
+        weights[i] = getDropWeight(player, zoneId, zoneInfo, drops[i])
+        sum = sum + weights[i]
     end
 
     -- pick weighted result
@@ -97,7 +186,7 @@ local function pickItem(player, info)
     sum = 0
 
     for i = 1, #drops do
-        sum = sum + drops[i][1]
+        sum = sum + weights[i]
         if sum >= pick then
             item = drops[i][2]
             break
@@ -112,18 +201,23 @@ local function pickItem(player, info)
     return item
 end
 
-local function doMove(npc, x, y, z)
-    return function(entity)
-        entity:setPos(x, y, z, 0)
+local function movePoint(player, npc, zoneId, info, helmType)
+    if player then
+        local positionIndex = npc:getLocalVar('[HELM]PositionIndex')
+        if positionIndex > 0 then
+            player:setCharVar(string.format('[HELM][%u]Penalty', helmType), positionIndex)
+        end
     end
-end
 
-local function movePoint(player, npc, zoneId, info)
-    local points = info.zone[zoneId].points
-    local point  = points[math.randomInt(1, #points)]
+    local points        = info.zone[zoneId].points
+    local positionIndex = math.randomInt(1, #points)
+    local point         = points[positionIndex]
 
-    npc:hideNPC(120)
-    npc:queue(3000, doMove(npc, unpack(point)))
+    npc:hideNPC(info.respawnTime)
+    npc:queue(3000, function(entity)
+        entity:setPos(point[1], point[2], point[3], 0)
+        entity:setLocalVar('[HELM]PositionIndex', positionIndex)
+    end)
 end
 
 -----------------------------------
@@ -139,9 +233,29 @@ xi.helm.initZone = function(zone, helmType)
         local npc = GetNPCByID(npcId)
         if npc then
             npc:setStatus(xi.status.NORMAL)
-            movePoint(nil, npc, zoneId, info)
+            movePoint(nil, npc, zoneId, info, helmType)
         end
     end
+end
+
+xi.helm.onZoneIn = function(player)
+    local zoneId    = player:getZoneID()
+    local capPrefix = string.format('[HELM]DailyCap[%u]', zoneId)
+    local resetTime = player:getCharVar(capPrefix .. '[ResetTime]')
+    if resetTime == 0 or GetSystemTime() < resetTime then
+        return
+    end
+
+    -- The new daily pool is applied on zone-in, not while the player remains in the zone.
+    player:clearVarsWithPrefix(capPrefix)
+end
+
+xi.helm.onZoneOut = function(player)
+    if player:getStatus() == xi.status.SHUTDOWN then
+        return
+    end
+
+    player:clearVarsWithPrefix('[HELM][')
 end
 
 xi.helm.result = function(player, helmType, broke, itemID)
@@ -151,11 +265,11 @@ xi.helm.result = function(player, helmType, broke, itemID)
     if
         helmType == xi.helmType.HARVESTING and
         player:getQuestStatus(xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.VANISHING_ACT) == xi.questStatus.QUEST_ACCEPTED and
-        not player:hasKeyItem(xi.ki.RAINBOW_BERRY) and
+        not player:hasKeyItem(xi.keyItem.RAINBOW_BERRY) and
         broke ~= 1 and
         zoneId == xi.zone.WAJAOM_WOODLANDS
     then
-        npcUtil.giveKeyItem(player, xi.ki.RAINBOW_BERRY)
+        npcUtil.giveKeyItem(player, xi.keyItem.RAINBOW_BERRY)
     end
 
     -- AMK mission 4 (index 3)
@@ -196,7 +310,7 @@ xi.helm.onTrade = function(player, npc, trade, helmType, csid, func)
 
         -- start event
         local itemID = pickItem(player, info)
-        local broke  = doesToolBreak(player, info, helmType) and 1 or 0
+        local broke  = doesToolBreak(player, npc, info, helmType) and 1 or 0
         local full   = (player:getFreeSlotsCount() == 0) and 1 or 0
 
         -- Cutscene plays the emote in all zones but Adoulin.
@@ -220,10 +334,13 @@ xi.helm.onTrade = function(player, npc, trade, helmType, csid, func)
 
         -- success! reward item and roll to relocate the point
         if itemID ~= 0 then
-            player:addItem(itemID)
+            if player:addItem(itemID) then
+                incrementDailyCap(player, zoneId, info.zone[zoneId], itemID)
+                incrementDepletion(player, zoneId, info.zone[zoneId], itemID)
+            end
 
             if math.randomInt(1, 100) <= info.relocateRate then
-                movePoint(player, npc, zoneId, info)
+                movePoint(player, npc, zoneId, info, helmType)
             end
         end
 
