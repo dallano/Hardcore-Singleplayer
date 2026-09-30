@@ -55,7 +55,7 @@ CTrustEntity::CTrustEntity(CCharEntity* PChar, uint32 trustId, IsPassiveTrust is
     m_MobSkillList              = 0;
     PMaster                     = PChar;
     m_bReleaseTargIDOnDisappear = true;
-    spawnAnimation              = SPAWN_ANIMATION::NORMAL;
+    spawnAnimation              = xi::SpawnAnimation::Normal;
 
     PAI = std::make_unique<CAIContainer>(this,
                                          std::make_unique<CPathFind>(this),

@@ -5,10 +5,12 @@
 ---@type TMobEntity
 local entity = {}
 
-entity.onMobDeath = function(mob, player, optParams)
-	-- Set respawn time in seconds
-    xi.alphamob.spawnAlpha(mob, player, optParams)
+entity.onMobSpawn = function(mob)
     mob:setMod(xi.mod.EXP_LVL_MOD, -2)
+end
+
+entity.onMobDeath = function(mob, player, optParams)
+    xi.alphamob.spawnAlpha(mob, player, optParams)
 end
 
 return entity

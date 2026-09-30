@@ -161,7 +161,6 @@ auto CTrustController::DoCombatTick(timer::time_point tick) -> Task<void>
         if (hasEnmity)
         {
             // PTrust->PAI->Internal_ChangeTarget(PMaster->GetBattleTargetID());
-            m_LastTopEnmity = nullptr;
         }
     }
 

@@ -45,7 +45,7 @@ end
 entity.onTrigger = function(player, npc)
     local cd = player:getCharVar("[ENM]MonarchBeard")
     
-    if player:hasKeyItem(xi.ki.MONARCH_BEARD) and player:getGil() >= 3500 then
+    if player:hasKeyItem(xi.keyItem.MONARCH_BEARD) and player:getGil() >= 3500 then
         player:printToPlayer('I see you\'re prepared to face the darkness...', xi.msg.channel.SAY, npc:getName())
         npc:sendEmote(player, xi.emote.THINK, xi.emoteMode.MOTION, false)
         
@@ -59,12 +59,12 @@ entity.onTrigger = function(player, npc)
         player:getCurrentMission(xi.mission.log_id.COP) > xi.mission.id.cop.AN_ETERNAL_MELODY and
         cd < VanadielTime()
     then
-        if player:hasKeyItem(xi.ki.MONARCH_BEARD) then
+        if player:hasKeyItem(xi.keyItem.MONARCH_BEARD) then
             player:startEvent(520)
         else
             player:startEvent(521)
         end
-    elseif player:hasKeyItem(xi.ki.MONARCH_LINN_PATROL_PERMIT) and player:getGil() >= 3500 then
+    elseif player:hasKeyItem(xi.keyItem.MONARCH_LINN_PATROL_PERMIT) and player:getGil() >= 3500 then
         player:printToPlayer('I see you\'re prepared to face the darkness...', xi.msg.channel.SAY, npc:getName())
         npc:sendEmote(player, xi.emote.THINK, xi.emoteMode.MOTION, false)
         

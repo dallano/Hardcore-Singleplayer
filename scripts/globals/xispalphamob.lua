@@ -51,7 +51,7 @@ local familyData =
         [tierThree] = { dropList = 4511, groupID = 203, look = 2107, exp = 2100, gil = 3000, mobMods = {  }, mods = { [xi.mod.ATTP] = 30, }, },
     },
 
-    [xi.mobFamily.ROC_GREATER_BIRD] =
+    [xi.mobFamily.GREATER_BIRD] =
     {
         spellList = 0,
         skillListID = 125,

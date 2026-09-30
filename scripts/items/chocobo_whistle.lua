@@ -11,7 +11,7 @@ itemObject.onItemCheck = function(target, item, caster)
     if not target:canUseMisc(xi.zoneMisc.MOUNT) then
         return xi.msg.basic.CANT_BE_USED_IN_AREA
     elseif
-        not target:hasKeyItem(xi.ki.CHOCOBO_LICENSE) or
+        not target:hasKeyItem(xi.keyItem.CHOCOBO_LICENSE) or
         target:hasEnmity() or
         target:getCharVar('[XISP]chocoboSpawned') == 1
     then

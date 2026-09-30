@@ -14,8 +14,8 @@ entity.onTrigger = function(player, npc)
         local Apoint  = player:getAssaultPoint(xi.assault.assaultArea.NYZUL_ISLE)
 
         if
-            player:hasKeyItem(xi.ki.NYZUL_ISLE_ASSAULT_ORDERS) and
-            not player:hasKeyItem(xi.ki.ASSAULT_ARMBAND)
+            player:hasKeyItem(xi.keyItem.NYZUL_ISLE_ASSAULT_ORDERS) and
+            not player:hasKeyItem(xi.keyItem.ASSAULT_ARMBAND)
         then
             player:startEvent(412, IPpoint, IPpoint, IPpoint, IPpoint)
         else
@@ -32,7 +32,7 @@ entity.onEventFinish = function(player, csid, option, npc)
     -- ASSAULT
     if csid == 412 and option == 1 then
         player:delCurrency('imperial_standing', 50)
-        npcUtil.giveKeyItem(player, xi.ki.ASSAULT_ARMBAND)
+        npcUtil.giveKeyItem(player, xi.keyItem.ASSAULT_ARMBAND)
     end
 end
 

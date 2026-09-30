@@ -46,32 +46,30 @@ custom/commands/
 custom/lua/test_npcs_in_gm_home.lua
 
 # Custom IP Logger
-custom/sql/log_ips.sql
+# custom/sql/log_ips.sql
 
 # Update IP address for zones
-custom/sql/ip_update.sql
+# custom/sql/ip_update.sql
 
 # Era SQL Modules
-era/sql/abyssea/cop_level_restrictions.sql
 era/sql/abyssea/era_abilities_enmity.sql
 era/sql/abyssea/era_spell_enmity.sql
-era/sql/soa/magic_adjustments.sql
 
 # Era Lua Modules
-era/lua/actions/weaponskills/archery.lua
-era/lua/actions/weaponskills/axe.lua
-era/lua/actions/weaponskills/club.lua
-era/lua/actions/weaponskills/dagger.lua
-era/lua/actions/weaponskills/great_axe.lua
-era/lua/actions/weaponskills/great_katana.lua
-era/lua/actions/weaponskills/great_sword.lua
-era/lua/actions/weaponskills/hand_to_hand.lua
-era/lua/actions/weaponskills/katana.lua
-era/lua/actions/weaponskills/marksmanship.lua
-era/lua/actions/weaponskills/polearm.lua
-era/lua/actions/weaponskills/scythe.lua
-era/lua/actions/weaponskills/staff.lua
-era/lua/actions/weaponskills/sword.lua
+# era/lua/actions/weaponskills/archery.lua
+# era/lua/actions/weaponskills/axe.lua
+# era/lua/actions/weaponskills/club.lua
+# era/lua/actions/weaponskills/dagger.lua
+# era/lua/actions/weaponskills/great_axe.lua
+# era/lua/actions/weaponskills/great_katana.lua
+# era/lua/actions/weaponskills/great_sword.lua
+# era/lua/actions/weaponskills/hand_to_hand.lua
+# era/lua/actions/weaponskills/katana.lua
+# era/lua/actions/weaponskills/marksmanship.lua
+# era/lua/actions/weaponskills/polearm.lua
+# era/lua/actions/weaponskills/scythe.lua
+# era/lua/actions/weaponskills/staff.lua
+# era/lua/actions/weaponskills/sword.lua
 
 
 # Phalanx SQL Modules

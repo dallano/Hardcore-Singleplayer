@@ -2,8 +2,6 @@
 -- Area: La Theine Plateau
 --  Mob: Steppe Hare
 -----------------------------------
-require('scripts/quests/tutorial')
------------------------------------
 ---@type TMobEntity
 local entity = {}
 
