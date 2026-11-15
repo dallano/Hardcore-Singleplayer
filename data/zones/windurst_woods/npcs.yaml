@@ -7200,7 +7200,7 @@ npcs:
       moving:    20
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17764825:
     script:       Ephemeral_Moogle_Cloth
@@ -7214,7 +7214,7 @@ npcs:
       moving:    14
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17764826:
     script:       Julissois

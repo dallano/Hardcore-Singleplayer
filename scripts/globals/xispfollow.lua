@@ -23,12 +23,12 @@ xi.xispfollow.follow = function(entity, player)
 
     local party      = player:getPartyWithTrusts()
     local lPos       = player:getPos()
-    local posX, posZ = xi.xisp.getPointAroundLoc(lPos, 4, 4)
+    local posX, posZ = xi.xisp.getPointAroundLoc(lPos, 2, 2)
     local pos        = entity:getPos()
     local dist       = 10
 
     if entity:getLocalVar('[XISP]isPal') == 1 and entity:getLocalVar('[XISP]isChocobo') == 0 then
-        dist = 7
+        dist = 5
     end
 
     -- Match leader's speed
@@ -50,7 +50,7 @@ xi.xispfollow.follow = function(entity, player)
             return
         end
 
-        entity:pathTo(posX, lPos.y, posZ, bit.bor(xi.pathflag.RUN, xi.pathflag.SCRIPT))
+        entity:pathTo(posX, lPos.y, posZ) -- entity:pathTo(posX, lPos.y, posZ, bit.bor(xi.pathflag.RUN, xi.pathflag.SCRIPT))
     else
         entity:setLocalVar('isMoving', 0)
         entity:pathTo(pos.x, pos.y, pos.z)

@@ -6374,7 +6374,7 @@ npcs:
       moving:    15
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17740210:
     script:       Puyutete

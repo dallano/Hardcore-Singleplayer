@@ -666,11 +666,16 @@ xi.xispal.getTarget = function(pal)
 end
 
 xi.xispal.onZone = function(player)
+    if not player then
+        return
+    end
+
     local zone = player:getZone()
 
     if zone == nil then
         return
     end
+
 
     if player:inMogHouse() then
         return

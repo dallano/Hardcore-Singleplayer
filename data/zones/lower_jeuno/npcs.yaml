@@ -4054,7 +4054,7 @@ npcs:
       moving:        15
     status:   normal
     widescan: true
-    content:  abyssea
+    content:  wotg
 
   17780982:
     script:       Nantoto

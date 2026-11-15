@@ -15,46 +15,46 @@ entity.onMobInitialize = function(mob)
         return
     end
 
-    mob:addListener('MAGIC_USE', 'SPAWN_CLONES', function(mobArg, target, spell, action)
-        local hundredfacedHapoolJa = ID.mob.HUNDRED_FACE_HAPOOL_JA
-        local spellId              = spell:getID()
-        local mainMob              = GetMobByID(hundredfacedHapoolJa)
-        local hateTarget           = mainMob and mainMob:getTarget()
+    -- mob:addListener('MAGIC_USE', 'SPAWN_CLONES', function(mobArg, target, spell, action)
+    --     local hundredfacedHapoolJa = ID.mob.HUNDRED_FACE_HAPOOL_JA
+    --     local spellId              = spell:getID()
+    --     local mainMob              = GetMobByID(hundredfacedHapoolJa)
+    --     local hateTarget           = mainMob and mainMob:getTarget()
 
-        -- Utsusemi: Ichi (3 clones)
-        if hateTarget then
-            if spellId == xi.magic.spell.UTSUSEMI_ICHI then
-                for clone = hundredfacedHapoolJa + 1, hundredfacedHapoolJa + 3 do
-                    local cloneMob = GetMobByID(clone)
-                    if cloneMob and not cloneMob:isSpawned() then
-                        cloneMob:setSpawn(mob:getXPos() + math.randomInt(1, 5), mob:getYPos(), mob:getZPos() + math.randomInt(1, 5))
-                        SpawnMob(clone):updateEnmity(hateTarget)
-                    end
-                end
+    --     -- Utsusemi: Ichi (3 clones)
+    --     if hateTarget then
+    --         if spellId == xi.magic.spell.UTSUSEMI_ICHI then
+    --             for clone = hundredfacedHapoolJa + 1, hundredfacedHapoolJa + 3 do
+    --                 local cloneMob = GetMobByID(clone)
+    --                 if cloneMob and not cloneMob:isSpawned() then
+    --                     cloneMob:setSpawn(mob:getXPos() + math.randomInt(1, 5), mob:getYPos(), mob:getZPos() + math.randomInt(1, 5))
+    --                     SpawnMob(clone):updateEnmity(hateTarget)
+    --                 end
+    --             end
 
-            -- Utsusemi: Ni/San (4 clones)
-            elseif
-                spellId == xi.magic.spell.UTSUSEMI_NI or
-                spellId == xi.magic.spell.UTSUSEMI_SAN
-            then
-                for clone = hundredfacedHapoolJa + 1, hundredfacedHapoolJa + 4 do
-                    local cloneMob = GetMobByID(clone)
-                    if cloneMob and not cloneMob:isSpawned() then
-                        cloneMob:setSpawn(mob:getXPos() + math.randomInt(1, 5), mob:getYPos(), mob:getZPos() + math.randomInt(1, 5))
-                        SpawnMob(clone):updateEnmity(hateTarget)
-                    end
-                end
-            end
-        end
+    --         -- Utsusemi: Ni/San (4 clones)
+    --         elseif
+    --             spellId == xi.magic.spell.UTSUSEMI_NI or
+    --             spellId == xi.magic.spell.UTSUSEMI_SAN
+    --         then
+    --             for clone = hundredfacedHapoolJa + 1, hundredfacedHapoolJa + 4 do
+    --                 local cloneMob = GetMobByID(clone)
+    --                 if cloneMob and not cloneMob:isSpawned() then
+    --                     cloneMob:setSpawn(mob:getXPos() + math.randomInt(1, 5), mob:getYPos(), mob:getZPos() + math.randomInt(1, 5))
+    --                     SpawnMob(clone):updateEnmity(hateTarget)
+    --                 end
+    --             end
+    --         end
+    --     end
 
-        for i = hundredfacedHapoolJa + 1, hundredfacedHapoolJa + 4 do
-            local pet = GetMobByID(i)
+    --     for i = hundredfacedHapoolJa + 1, hundredfacedHapoolJa + 4 do
+    --         local pet = GetMobByID(i)
 
-            if pet and pet:getCurrentAction() == xi.action.category.ROAMING then
-                pet:updateEnmity(target)
-            end
-        end
-    end)
+    --         if pet and pet:getCurrentAction() == xi.action.category.ROAMING then
+    --             pet:updateEnmity(target)
+    --         end
+    --     end
+    -- end)
 end
 
 entity.onMobSpawn = function(mob)

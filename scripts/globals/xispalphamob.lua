@@ -33,7 +33,7 @@ local familyData =
     {
         spellList = 0,
         skillListID = 75,
-        bonusSpawnChance = 10,
+        bonusSpawnChance = 0,
         name    = { 'Tidebreaker', 'Lord of Brine', 'Bloodreef', 'Old Carapax', 'Reef Bulwark', },
         [tierOne]   = { dropList = 4506, groupID = 202, look = 366,  exp = 750,  gil = 1500, mobMods = {  }, mods = { [xi.mod.DEF] = 50,  [xi.mod.MDEF] = -10, }, },
         [tierTwo]   = { dropList = 4507, groupID = 202, look = 358, exp = 1250, gil = 2000, mobMods = {  }, mods = { [xi.mod.DEF] = 75,  [xi.mod.MDEF] = -8,  }, },
@@ -55,7 +55,7 @@ local familyData =
     {
         spellList = 0,
         skillListID = 125,
-        bonusSpawnChance = 0,
+        bonusSpawnChance = 3,
         name    = { 'Zephyr', 'Aeralith', 'Omenwing', 'Pidgeotto', 'Sky Seraph', },
         [tierOne]   = { dropList = 4512, groupID = 204, look = 336, exp = 750,  gil = 1500, mobMods = { [xi.mobMod.EXP_BONUS] = 150, [xi.mobMod.GIL_MIN] = 500,  [xi.mobMod.GIL_MAX] = 1000, }, mods = { [xi.mod.EVA] = 50,  [xi.mod.DOUBLE_ATTACK] = 15, }, },
         [tierTwo]   = { dropList = 4513, groupID = 204, look = 337, exp = 1250, gil = 2000, mobMods = { [xi.mobMod.EXP_BONUS] = 400, [xi.mobMod.GIL_MIN] = 1000, [xi.mobMod.GIL_MAX] = 2500, }, mods = { [xi.mod.EVA] = 75,  [xi.mod.DOUBLE_ATTACK] = 20, }, },
@@ -88,7 +88,7 @@ local familyData =
     {
         spellList = 0,
         skillListID = 46,
-        bonusSpawnChance = 25,
+        bonusSpawnChance = 0,
         name    = { 'Nightreaver', 'Duskfang', 'Bloodwing', 'Grave Flutter', 'Nocturnis', },
         [tierOne]   = { dropList = 4526, groupID = 207, look = '0x0000010100000000000000000000000000000000', exp = 750,  gil = 1500, mobMods = {  }, mods = { [xi.mod.EVA] = 10, [xi.mod.ACC] = 10, }, },
         [tierTwo]   = { dropList = 4527, groupID = 207, look = '0x0000010100000000000000000000000000000000', exp = 1250, gil = 2000, mobMods = {  }, mods = { [xi.mod.EVA] = 15, [xi.mod.ACC] = 15, }, },
@@ -99,11 +99,11 @@ local familyData =
     {
         spellList = 28,
         skillListID = 442,
-        bonusSpawnChance = 10,
+        bonusSpawnChance = 0,
         name    = { 'Moltwretch', 'Warped Husk', 'Nightscale', 'Crawling Molt', 'Rotmaw', 'Umbral Husk', 'Failed Molt', },
-        [tierOne]   = { dropList = 4529, groupID = 208, look = '0x0000050A00000000000000000000000000000000', exp = 750,  gil = 1500, mobMods = {  }, mods = { [xi.mod.ATT] = 10, [xi.mod.ACC] = 10, }, },
-        [tierTwo]   = { dropList = 4530, groupID = 208, look = '0x0000050A00000000000000000000000000000000', exp = 1250, gil = 2000, mobMods = {  }, mods = { [xi.mod.ATT] = 15, [xi.mod.ACC] = 15, }, },
-        [tierThree] = { dropList = 4531, groupID = 208, look = '0x0000050A00000000000000000000000000000000', exp = 1500, gil = 3000, mobMods = {  }, mods = { [xi.mod.ATT] = 25, [xi.mod.ACC] = 25, }, },
+        [tierOne]   = { dropList = 4529, groupID = 208, look = '0x0000050A00000000000000000000000000000000', exp = 750,  gil = 1500, mobMods = { }, mods = { [xi.mod.ATT] = 10, [xi.mod.ACC] = 10, }, },
+        [tierTwo]   = { dropList = 4530, groupID = 208, look = '0x0000050A00000000000000000000000000000000', exp = 1250, gil = 2000, mobMods = { }, mods = { [xi.mod.ATT] = 15, [xi.mod.ACC] = 15, }, },
+        [tierThree] = { dropList = 4531, groupID = 208, look = '0x0000050A00000000000000000000000000000000', exp = 1500, gil = 3000, mobMods = { }, mods = { [xi.mod.ATT] = 25, [xi.mod.ACC] = 25, }, },
     },
 
     [xi.mobFamily.SKELETON] =
@@ -181,7 +181,7 @@ xi.alphamob.spawnAlpha = function(mob, player, optParams)
             alphaLvl  = alphaLvl + 2
         elseif mobLvl >= tierOne then
             levelData = alphaData[tierOne]
-            alphaLvl  = alphaLvl + 1
+            alphaLvl  = alphaLvl - 1
         end
 
         local alpha = zone:insertDynamicEntity({
@@ -191,8 +191,8 @@ xi.alphamob.spawnAlpha = function(mob, player, optParams)
             y                     = pos.y,
             z                     = pos.z + math.random(-2, 2),
             rotation              = pos.rot,
-            minLevel              = alphaLvl,
-            maxLevel              = alphaLvl + 2,
+            minLevel              = alphaLvl - 1,
+            maxLevel              = alphaLvl + 1,
             look                  = levelData.look,
             entityFlags           = 2,
             dropId                = levelData.dropList,
@@ -202,57 +202,32 @@ xi.alphamob.spawnAlpha = function(mob, player, optParams)
 
             onMobSpawn = function(alpha)
                 local phId = mob:getID()
+
                 alpha:setLocalVar('phSpawnID', phId)
-                print(string.format('DEBUG ALPHA: Spawned alpha %u for PH %u', alpha:getID(), phId))
                 xi.alphamob.calculateStats(alpha, levelData)
                 alpha:setLocalVar('isAlpha', 1)
+
+                alpha:setMobMod(xi.mobMod.IDLE_DESPAWN, 180)
             end,
             
             onMobDeath = function(alpha, player, optparams)
-                local phId = alpha:getLocalVar('phSpawnID')
-                local phMob = GetMobByID(phId)
-            
-                print(string.format('DEBUG ALPHA: Alpha %u died, restoring PH %u', alpha:getID(), phId))
-            
-                DisallowRespawn(phId, false)
-            
-                if phMob then
-                    phMob:setLocalVar('[XISP]spawnControl', 0)
-                
-                    -- Temporary workaround: force a new respawn timer
-                    phMob:setRespawnTime(math.random(45, 75))
-                    print(string.format('DEBUG ALPHA: Restarted PH %u respawn timer', phId))
-                else
-                    print(string.format('DEBUG ALPHA: Failed to find PH mob object for %u', phId))
-                end
-            
-                if player and player:getMainLvl() < alpha:getMainLvl() then
-                    player:addExp(xi.settings.main.EXP_RATE * levelData.exp + math.random(-250, 250))
-                    npcUtil.giveCurrency(player, 'gil', levelData.gil + math.random(-100, 100))
-                end
+                player:addExp(xi.settings.main.EXP_RATE * levelData.exp + math.random(-250, 250))
+                npcUtil.giveCurrency(player, 'gil', levelData.gil + math.random(-100, 100))
             end,
             
             onMobDespawn = function(alpha)
                 local phId = alpha:getLocalVar('phSpawnID')
                 local phMob = GetMobByID(phId)
             
-                print(string.format('DEBUG ALPHA: Alpha %u despawned, restoring PH %u', alpha:getID(), phId))
-            
-                DisallowRespawn(phId, false)
-            
                 if phMob then
                     phMob:setLocalVar('[XISP]spawnControl', 0)
                 
                     -- Temporary workaround: force a new respawn timer
                     phMob:setRespawnTime(math.random(45, 75))
-                    print(string.format('DEBUG ALPHA: Restarted PH %u respawn timer after despawn', phId))
-                else
-                    print(string.format('DEBUG ALPHA: Failed to find PH mob object for %u', phId))
                 end
             end,
         })
 
-        print(string.format('DEBUG ALPHA: Blocking PH respawn for mob %u', mob:getID()))
         DisallowRespawn(mob:getID(), true)
         alpha:setSpawn(pos.x, pos.y, pos.z)
         alpha:spawn()
@@ -271,6 +246,5 @@ xi.alphamob.calculateStats = function(mob, levelData)
     mob:addMod(xi.mod.DOUBLE_ATTACK, levelData.mods[xi.mod.DOUBLE_ATTACK] or 0)
 
     -- Add mob mods if any
-    mob:addMobMod(xi.mobMod.WEAPON_BONUS, levelData.mobMods[xi.mobMod.WEAPON_BONUS] or 0)
-    mob:addMobMod(xi.mobMod.EXP_BONUS, -100) -- Don't reward exp naturally
+    mob:setMobMod(xi.mobMod.EXP_BONUS, -100) -- Don't reward exp naturally
 end

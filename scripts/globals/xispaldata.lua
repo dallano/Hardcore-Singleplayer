@@ -1220,8 +1220,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.ROBE,
             legs  = xi.xispal.equipment.ROBE,
             feet  = xi.xispal.equipment.ROBE,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 4,
+            sub   = 0,
         },
         [1] =
         {
@@ -1229,8 +1229,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.DOUBLET,
             legs  = xi.xispal.equipment.DOUBLET,
             feet  = xi.xispal.equipment.DOUBLET,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [2] =
         {
@@ -1238,8 +1238,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.CLOAK,
             legs  = xi.xispal.equipment.CLOAK,
             feet  = xi.xispal.equipment.CLOAK,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [3] =
         {
@@ -1269,8 +1269,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.ROBE,
             legs  = xi.xispal.equipment.ROBE,
             feet  = xi.xispal.equipment.ROBE,
-            main  = xi.xispal.weapons[0][1] + 4,
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 4,
+            sub   = 0,
         },
         [1] =
         {
@@ -1278,8 +1278,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.TUNIC,
             legs  = xi.xispal.equipment.TUNIC,
             feet  = xi.xispal.equipment.TUNIC,
-            main  = xi.xispal.weapons[0][1] + 4,
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [2] =
         {
@@ -1287,8 +1287,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.SEER,
             legs  = xi.xispal.equipment.SEER,
             feet  = xi.xispal.equipment.SEER,
-            main  = xi.xispal.weapons[0][1] + 4,
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [3] =
         {
@@ -1318,8 +1318,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.ROBE,
             legs  = xi.xispal.equipment.ROBE,
             feet  = xi.xispal.equipment.ROBE,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [1] =
         {
@@ -1327,8 +1327,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.ROBE,
             legs  = xi.xispal.equipment.ROBE,
             feet  = xi.xispal.equipment.ROBE,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [2] =
         {
@@ -1336,8 +1336,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.SEER,
             legs  = xi.xispal.equipment.SEER,
             feet  = xi.xispal.equipment.SEER,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [3] =
         {
@@ -1345,7 +1345,7 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.CLOAK,
             legs  = xi.xispal.equipment.CLOAK,
             feet  = xi.xispal.equipment.CLOAK,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
+            main  = xi.xispal.weapons[0][1] + 3, -- 0, 1, 3
             sub   = 256,
         },
         [4] =
@@ -1354,7 +1354,7 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.SMN_AF,
             legs  = xi.xispal.equipment.SMN_AF,
             feet  = xi.xispal.equipment.SMN_AF,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
+            main  = xi.xispal.weapons[0][1] + 3, -- 0, 1, 3
             sub   = 256,
         },
     },
@@ -1367,8 +1367,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.ROBE,
             legs  = xi.xispal.equipment.ROBE,
             feet  = xi.xispal.equipment.ROBE,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [1] =
         {
@@ -1376,8 +1376,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.ROBE,
             legs  = xi.xispal.equipment.DOUBLET,
             feet  = xi.xispal.equipment.ROBE,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [2] =
         {
@@ -1385,8 +1385,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.GAMBY,
             legs  = xi.xispal.equipment.GAMBY,
             feet  = xi.xispal.equipment.GAMBY,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [3] =
         {
@@ -1394,8 +1394,8 @@ xi.xispal.mageGearSets =
             hands = xi.xispal.equipment.JUPON,
             legs  = xi.xispal.equipment.JUPON,
             feet  = xi.xispal.equipment.JUPON,
-            main  = xi.xispal.weapons[0][1] + 10, -- 0, 1, 3
-            sub   = 256,
+            main  = xi.xispal.weapons[10][1] + 8,
+            sub   = 0,
         },
         [4] =
         {

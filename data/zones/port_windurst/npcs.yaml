@@ -3157,7 +3157,7 @@ npcs:
   17760439:
     script:       Rottata
     display_name: Rottata
-    at:           [193.111, -11.999, 215.638, 196]
+    at:           [-207.317, -8, 197.01, 161]
     render:
       look:
         type:  equipped

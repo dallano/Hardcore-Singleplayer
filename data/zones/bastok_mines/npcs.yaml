@@ -5714,7 +5714,7 @@ npcs:
       moving:    14
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17736062:
     script:       Yek_Falimeygo

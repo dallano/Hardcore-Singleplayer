@@ -2730,7 +2730,7 @@ npcs:
       moving:       15
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17784990:
     script:       Shamis_Coffer

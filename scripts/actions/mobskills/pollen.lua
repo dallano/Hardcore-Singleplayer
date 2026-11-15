@@ -25,9 +25,9 @@ mobskillObject.onMobWeaponSkill = function(mob, target, skill, action)
     if mob:isNM() then
         params.fTP =
         {
-            { tp = 1000, modifier = math.randomInt(147, 441) / 1024 },
-            { tp = 2000, modifier = math.randomInt(147, 441) / 1024 },
-            { tp = 3000, modifier = math.randomInt(147, 441) / 1024 },
+            { tp = 1000, modifier = math.randomInt(147, 160) / 1024 },
+            { tp = 2000, modifier = math.randomInt(147, 160) / 1024 },
+            { tp = 3000, modifier = math.randomInt(147, 160) / 1024 },
         }
     end
 

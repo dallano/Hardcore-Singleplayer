@@ -10884,7 +10884,7 @@ npcs:
       moving:    21
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17720013:
     script:       Wolden-Bolden

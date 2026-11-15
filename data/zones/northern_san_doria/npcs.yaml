@@ -3776,7 +3776,7 @@ npcs:
   17723597:
     script:       Jeanvirgaud
     display_name: Jeanvirgaud
-    at:           [109.813, -0.199, -4.881, 32]
+    at:           [-218.279, 8, 18.265, 122]
     render:
       look:
         type:  equipped
@@ -3853,7 +3853,7 @@ npcs:
   17723601:
     script:       Excenmille
     display_name: Excenmille
-    at:           [-229.344, 7.999, 22.976, 182]
+    at:           [-238.364, 8, 143.364, 229]
     render:
       look:
         type:  equipped
@@ -7391,7 +7391,7 @@ npcs:
       moving:     1
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17723849:
     script:       Ephemeral_Moogle_Smith
@@ -7405,7 +7405,7 @@ npcs:
       moving:    21
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17723850:
     script:       Luren

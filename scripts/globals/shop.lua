@@ -1123,6 +1123,7 @@ xi.shop.phalanxShops =
         { xi.item.MAPLE_WAND,                         85, },
         { xi.item.BRONZE_MACE,                       235, },
         { xi.item.BRONZE_HAMMER,                     425, },
+        { xi.item.BRASS_HAMMER,                     2125, },
         { xi.item.BRONZE_ROD,                        125, },
         { xi.item.WILLOW_WAND,                       370, },
         { xi.item.ASH_STAFF,                          80, },

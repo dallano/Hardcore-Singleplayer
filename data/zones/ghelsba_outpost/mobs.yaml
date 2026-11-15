@@ -2223,15 +2223,15 @@ spawns:
   17350929:
     template: Colo-colo
     at:       [-188.970, -10.580, 46.150, 112]
-    level:    [21, 21]
+    level:    [19, 19]
   17350930:
     template: Furies
     at:       [-181.600, -10.480, 46.380, 102]
-    level:    [20, 20]
+    level:    [16, 16]
   17350931:
     template: Furies
     at:       [-186.190, -10.940, 52.070, 92]
-    level:    [20, 20]
+    level:    [16, 16]
   17350933:
     template: Kalamainu
     at:       [-184.401, -10.514, 45.113, 103]

@@ -312,7 +312,7 @@ auto CTrustController::DoNonCombatTick(const timer::time_point tick) -> Task<voi
 
     if (currentDistance > WarpDistance)
     {
-        PTrust->PAI->PathFind->WarpTo(PFollowTarget->loc.p);
+        // PTrust->PAI->PathFind->WarpTo(PFollowTarget->loc.p);
     }
     else if (currentDistance > desiredFollowDistance)
     {

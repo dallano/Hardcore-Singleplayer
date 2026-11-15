@@ -7734,7 +7734,7 @@ npcs:
       moving:     8
     status:   normal
     widescan: true
-    content:  soa
+    content:  wotg
 
   17752575:
     script:       Isanie

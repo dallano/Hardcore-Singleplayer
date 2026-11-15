@@ -562,8 +562,8 @@ xi.xispal.quest1 = function(player, npc)
     local prog = player:getCharVar('[XISP]squireProg')
 
     if player:getCharVar('[XISP]quest1Var') == 0 then
-        -- Player must be lvl 20 + rank 3
-        if player:getMainLvl() < 20 or player:getRank(player:getNation()) < 2 then
+        -- Player must be lvl 18 + rank 2
+        if player:getMainLvl() < 18 or player:getRank(player:getNation()) < 2 then
             player:printToPlayer("Hmm? Here to talk about the squire program? Come back when you have more experience.", xi.msg.channel.SAY, name)
             return
         end

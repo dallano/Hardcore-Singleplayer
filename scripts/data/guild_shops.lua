@@ -826,7 +826,7 @@ xi.data.guildShops =
         holiday = xi.day.DARKSDAY,
         stock   =
         {
-            { id = xi.item.NEW_LINKSHELL,   initial = 75,  maxStock = 100, targetStock = 75,  buyMax = 6000, restockRate = 0, priceFloor = 0, sellPrice = 2250 }, -- Not a typo, they do not restock on retail.
+            { id = xi.item.NEW_LINKSHELL,   initial = 75,  maxStock = 100, targetStock = 75,  buyMax = 300, restockRate = 0, priceFloor = 0, sellPrice = 100 }, -- Not a typo, they do not restock on retail.
             { id = xi.item.PENDANT_COMPASS, initial = 150, maxStock = 200, targetStock = 150, buyMax = 375,  restockRate = 0, priceFloor = 0, noSell = true },
         },
     },

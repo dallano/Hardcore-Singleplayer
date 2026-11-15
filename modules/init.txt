@@ -49,11 +49,18 @@ custom/lua/test_npcs_in_gm_home.lua
 # custom/sql/log_ips.sql
 
 # Update IP address for zones
-# custom/sql/ip_update.sql
+custom/sql/ip_update.sql
 
 # Era SQL Modules
 era/sql/abyssea/era_abilities_enmity.sql
 era/sql/abyssea/era_spell_enmity.sql
+era/sql/rov/spell_adjustments.sql
+era/sql/soa/spell_adjustments.sql
+era/sql/soa/pre_2014_skill_ranks.sql
+era/sql/wotg/spell_adjustments.sql
+era/sql/wotg/mob_droplist_removal.sql
+era/sql/wotg/automaton.sql
+era/sql/toau/original_absorb_casting_time.sql
 
 # Era Lua Modules
 # era/lua/actions/weaponskills/archery.lua
@@ -76,6 +83,5 @@ era/sql/abyssea/era_spell_enmity.sql
 phalanx/sql/phalanx_mob_adjustments.sql
 phalanx/sql/remove_aptant_nms.sql
 phalanx/sql/phalanx_ability_changes.sql
-phalanx/sql/custom_npc_list.sql
 phalanx/sql/synth_recipe_changes.sql
 phalanx/sql/mob_pools_changes.sql

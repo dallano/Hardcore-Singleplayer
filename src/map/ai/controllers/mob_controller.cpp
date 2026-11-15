@@ -194,7 +194,7 @@ auto CMobController::Engage(const EntityId& target) -> bool
     m_tpThreshold = xirand::GetRandomNumber(1000, 3000);
 
     // Pet engages the same target.
-    if ((PMob->PPet && !PMob->PPet->PAI->IsEngaged()) || (m_Tick >= m_LastRoamScript + 3s || (m_Tick >= m_LastRoamScript + 1s && PMob->GetLocalVar("[XISP]isPal") > 0)))
+    if (PMob->PPet && !PMob->PPet->PAI->IsEngaged())
     {
         PMob->PPet->PAI->Engage(target);
     }
@@ -1838,6 +1838,12 @@ auto CMobController::DoRoamTick(timer::time_point tick) -> Task<void>
     }
 
     // Roam tick body
+    if (m_Tick >= m_LastRoamScript + 1s && PMob->GetLocalVar("[XISP]isPal") > 0)
+    {
+        PMob->PAI->EventHandler.triggerListener("ROAM_TICK", PMob);
+        luautils::OnMobRoam(PMob);
+        m_LastRoamScript = m_Tick;
+    }
 
     // Wait out the timer first (e.g. after a special move).
     if (m_Tick < m_WaitTime)
