@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2018 Darkstar Dev Teams
@@ -188,11 +188,7 @@ auto CTrustController::DoCombatTick(timer::time_point tick) -> Task<void>
             {
                 case TRUST_MOVEMENT_TYPE::NO_MOVE:
                 {
-                    if (currentDistanceToMaster > CastingDistance)
-                    {
-                        PathOutToDistance(PTarget, 9.0f);
-                    }
-                    else if (currentDistanceToTarget > CastingDistance)
+                    if (currentDistanceToMaster > CastingDistance || currentDistanceToTarget > CastingDistance)
                     {
                         PathOutToDistance(PTarget, 9.0f);
                     }
@@ -544,7 +540,7 @@ auto CTrustController::Ability(const EntityId target, uint16 abilityid) -> bool
 {
     TracyZoneScoped;
 
-    if (POwner->PRecastContainer->HasRecast(RECAST_ABILITY, static_cast<Recast>(abilityid), 0s))
+    if (POwner->PRecastContainer->HasRecast(xi::RecastType::Ability, static_cast<xi::Recast>(abilityid), 0s))
     {
         return false;
     }
@@ -585,7 +581,7 @@ auto CTrustController::Cast(const EntityId target, SpellID spellid) -> bool
 
     FaceTarget(target);
 
-    if (POwner->PRecastContainer->Has(RECAST_MAGIC, static_cast<Recast>(spellid)))
+    if (POwner->PRecastContainer->Has(xi::RecastType::Magic, static_cast<xi::Recast>(spellid)))
     {
         return false;
     }

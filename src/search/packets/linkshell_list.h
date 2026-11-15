@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -22,12 +22,16 @@
 #pragma once
 
 #include "common/cbasetypes.h"
+#include "common/macros.h"
+#include "data_loader.h"
 
 class CLinkshellListPacket
 {
 public:
     CLinkshellListPacket(uint32 linkshellid, uint32 Total);
     ~CLinkshellListPacket() = default;
+
+    DISALLOW_COPY_AND_MOVE(CLinkshellListPacket);
 
     auto AddPlayer(const SearchEntity& player) -> bool;
     void SetFinal();

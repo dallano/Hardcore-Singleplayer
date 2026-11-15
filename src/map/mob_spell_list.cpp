@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -21,6 +21,7 @@
 
 #include <common/types/hash_map.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include "lua/luautils.h"
@@ -46,12 +47,9 @@ void CMobSpellList::AddSpell(const SpellID spellId, const uint16 minLvl, const u
 
 auto CMobSpellList::GetSpellMinLevel(const SpellID spellId) const -> uint16
 {
-    for (const auto& mobSpell : m_spellList)
+    if (const auto it = std::ranges::find(m_spellList, spellId, &MobSpell_t::spellId); it != m_spellList.end())
     {
-        if (spellId == mobSpell.spellId)
-        {
-            return mobSpell.min_level;
-        }
+        return it->min_level;
     }
 
     return 255;
@@ -61,21 +59,27 @@ auto CMobSpellList::GetSpellMinLevel(const SpellID spellId) const -> uint16
 namespace mobSpellList
 {
 
+namespace
+{
+
 HashMap<uint16, std::unique_ptr<CMobSpellList>> PMobSpellList;
+
+} // namespace
 
 // Load list of spells
 void LoadMobSpellList()
 {
     PMobSpellList[0] = std::make_unique<CMobSpellList>(0); // Add empty spell list for mobSpellListId 0
 
-    const auto query = "SELECT mob_spell_lists.spell_list_id, "
-                       "mob_spell_lists.spell_id, "
-                       "mob_spell_lists.min_level, "
-                       "mob_spell_lists.max_level, "
-                       "spell_list.content_tag "
-                       "FROM mob_spell_lists JOIN spell_list ON spell_list.spellid = mob_spell_lists.spell_id "
-                       "WHERE spell_list_id < ? "
-                       "ORDER BY min_level ASC";
+    constexpr auto query = db::Query(
+        "SELECT mob_spell_lists.spell_list_id, "
+        "mob_spell_lists.spell_id, "
+        "mob_spell_lists.min_level, "
+        "mob_spell_lists.max_level, "
+        "spell_list.content_tag "
+        "FROM mob_spell_lists JOIN spell_list ON spell_list.spellid = mob_spell_lists.spell_id "
+        "WHERE spell_list_id < ? "
+        "ORDER BY min_level ASC");
 
     const auto rset = db::preparedStmt(query, MAX_MOBSPELLLIST_ID);
     FOR_DB_MULTIPLE_RESULTS(rset)

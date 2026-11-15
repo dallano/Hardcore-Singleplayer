@@ -36,11 +36,15 @@
 #include "data/enums/weather.h"
 #include "enmity_container.h"
 #include "entities/char_entity.h"
+#include "entities/pet_entity.h"
 #include "enums/loot_recast.h"
+#include "enums/msg_basic.h"
 #include "items.h"
+#include "lua/lua_base_entity.h"
 #include "lua/luautils.h"
 #include "mob_spell_container.h"
 #include "mobskill.h"
+#include "monstrosity.h"
 #include "packets/pet_sync.h"
 #include "packets/s2c/0x029_battle_message.h"
 #include "recast_container.h"
@@ -140,9 +144,12 @@ CMobEntity::CMobEntity()
 , m_Family(0)
 , m_MobSkillList(0)
 , m_Pool(0)
+, m_SpellListContainer(nullptr)
 , m_flags(xi::EntityFlags::None)
 , m_name_prefix(0)
 , m_CallForHelpBlocked(false)
+, PEnmityContainer(new CEnmityContainer(this))
+, SpellContainer(new CMobSpellContainer(this))
 , m_IsPathingHome(false)
 {
     TracyZoneScoped;
@@ -150,10 +157,6 @@ CMobEntity::CMobEntity()
     objtype     = ENTITYTYPE::TYPE_MOB;
     allegiance  = xi::Allegiance::Mob;
     m_EcoSystem = xi::Ecosystem::Unclassified;
-
-    m_SpellListContainer = nullptr;
-    PEnmityContainer     = new CEnmityContainer(this);
-    SpellContainer       = new CMobSpellContainer(this);
 
     m_Weapons[SLOT_MAIN]   = std::make_unique<CItemWeapon>(0).release();
     m_Weapons[SLOT_SUB]    = std::make_unique<CItemWeapon>(0).release();
@@ -208,7 +211,7 @@ void CMobEntity::setEntityFlags(xi::EntityFlags EntityFlags)
  *                                                                       *
  ************************************************************************/
 
-timer::time_point CMobEntity::GetDespawnTime()
+auto CMobEntity::GetDespawnTime() -> timer::time_point
 {
     return m_DespawnTimer;
 }
@@ -230,7 +233,7 @@ void CMobEntity::SetSpawnSlot(SpawnSlot* sharedSpawn)
     this->spawnSlot = sharedSpawn;
 }
 
-SpawnSlot* CMobEntity::GetSpawnSlot()
+auto CMobEntity::GetSpawnSlot() -> SpawnSlot*
 {
     return this->spawnSlot;
 }
@@ -245,7 +248,7 @@ void CMobEntity::setSpawnWindow(uint8 spawnHour, uint8 despawnHour)
     spawnWindow_ = SpawnWindow{ spawnHour, despawnHour };
 }
 
-bool CMobEntity::TrySpawn()
+auto CMobEntity::TrySpawn() -> bool
 {
     if (m_AllowRespawn && !PAI->IsSpawned())
     {
@@ -264,7 +267,7 @@ bool CMobEntity::TrySpawn()
     return false;
 }
 
-uint32 CMobEntity::GetRandomGil()
+auto CMobEntity::GetRandomGil() -> uint32
 {
     int16 min = getMobMod(xi::MobMod::GilMin);
     int16 max = getMobMod(xi::MobMod::GilMax);
@@ -288,10 +291,7 @@ uint32 CMobEntity::GetRandomGil()
 
     float gil = (float)pow(GetMLevel(), 1.05f);
 
-    if (gil < 1)
-    {
-        gil = 1;
-    }
+    gil = std::max(gil, 1.0f);
 
     uint16 highGil = (uint16)(gil / 3 + 4);
 
@@ -300,10 +300,7 @@ uint32 CMobEntity::GetRandomGil()
         highGil = max;
     }
 
-    if (highGil < 2)
-    {
-        highGil = 2;
-    }
+    highGil = std::max<uint16>(highGil, 2);
 
     // randomize it
     gil += xirand::GetRandomNumber(highGil);
@@ -321,7 +318,7 @@ uint32 CMobEntity::GetRandomGil()
     return (uint32)gil;
 }
 
-bool CMobEntity::CanDropGil()
+auto CMobEntity::CanDropGil() const -> bool
 {
     // smaller than 0 means drop no gil
     if (getMobMod(xi::MobMod::GilMax) < 0)
@@ -337,7 +334,7 @@ bool CMobEntity::CanDropGil()
     return getMobMod(xi::MobMod::GilBonus) > 0;
 }
 
-bool CMobEntity::CanStealGil()
+auto CMobEntity::CanStealGil() const -> bool
 {
     // TODO: Some mobs cannot be mugged
     return CanDropGil();
@@ -353,7 +350,7 @@ void CMobEntity::ResetGilPurse()
     setMobMod(xi::MobMod::MugGil, purse);
 }
 
-bool CMobEntity::CanRoamHome()
+auto CMobEntity::CanRoamHome() -> bool
 {
     if ((speed == 0 && !((m_roamFlags & xi::RoamFlag::Worm) != xi::RoamFlag::None)) || getMobMod(xi::MobMod::NoMove) > 0)
     {
@@ -419,7 +416,7 @@ auto CMobEntity::DistanceFromHome() const -> float
     return distance(loc.p, m_SpawnPoint);
 }
 
-bool CMobEntity::CanRoam()
+auto CMobEntity::CanRoam() -> bool
 {
     return !((m_roamFlags & xi::RoamFlag::Scripted) != xi::RoamFlag::None) && PMaster == nullptr && (speed > 0 || ((m_roamFlags & xi::RoamFlag::Worm) != xi::RoamFlag::None)) && getMobMod(xi::MobMod::NoMove) == 0;
 }
@@ -434,7 +431,7 @@ void CMobEntity::TapDeaggroTime()
     }
 }
 
-bool CMobEntity::CanLink(position_t* pos, int16 superLink)
+auto CMobEntity::CanLink(position_t* pos, int16 superLink) -> bool
 {
     TracyZoneScoped;
 
@@ -486,7 +483,7 @@ bool CMobEntity::CanLink(position_t* pos, int16 superLink)
     return true;
 }
 
-bool CMobEntity::ShouldForceLink()
+auto CMobEntity::ShouldForceLink() -> bool
 {
     // There are certain cases where mobs should always be able
     // to link with other mobs, even if their families or sublinks
@@ -509,17 +506,17 @@ bool CMobEntity::ShouldForceLink()
     return false;
 }
 
-bool CMobEntity::CanDeaggro() const
+auto CMobEntity::CanDeaggro() const -> bool
 {
     return !((m_Type & xi::MobType::Notorious) != xi::MobType::Normal || (m_Type & xi::MobType::Battlefield) != xi::MobType::Normal);
 }
 
-bool CMobEntity::IsFarFromHome()
+auto CMobEntity::IsFarFromHome() const -> bool
 {
     return DistanceFromHome() > m_maxRoamDistance;
 }
 
-bool CMobEntity::shouldUseTPMove(uint16 tpThreshold)
+auto CMobEntity::shouldUseTPMove(uint16 tpThreshold) -> bool
 {
     const auto& MobSkillList = battleutils::GetMobSkillList(getMobMod(xi::MobMod::SkillList));
 
@@ -609,7 +606,7 @@ void CMobEntity::HideHP(bool hide)
     updatemask |= UPDATE_HP;
 }
 
-bool CMobEntity::IsHPHidden() const
+auto CMobEntity::IsHPHidden() const -> bool
 {
     return (m_flags & xi::EntityFlags::HideHp) != xi::EntityFlags::None;
 }
@@ -628,7 +625,7 @@ void CMobEntity::SetCallForHelpFlag(bool call)
     updatemask |= UPDATE_COMBAT;
 }
 
-bool CMobEntity::GetCallForHelpFlag() const
+auto CMobEntity::GetCallForHelpFlag() const -> bool
 {
     return (m_flags & xi::EntityFlags::CallForHelp) != xi::EntityFlags::None;
 }
@@ -646,7 +643,7 @@ void CMobEntity::SetUntargetable(bool untargetable)
     updatemask |= UPDATE_HP;
 }
 
-bool CMobEntity::GetUntargetable() const
+auto CMobEntity::GetUntargetable() const -> bool
 {
     return (m_flags & xi::EntityFlags::Untargetable) != xi::EntityFlags::None;
 }
@@ -666,9 +663,9 @@ void CMobEntity::PostTick()
             loc.zone->UpdateEntityPacket(this, ENTITY_UPDATE, updatemask);
 
             // If this mob is charmed, it should sync with its master
-            if (PMaster && PMaster->PPet == this && PMaster->objtype == TYPE_PC)
+            if (auto* PChar = dynamic_cast<CCharEntity*>(PMaster); PChar && PChar->PPet == this)
             {
-                ((CCharEntity*)PMaster)->pushPacket<CPetSyncPacket>((CCharEntity*)PMaster);
+                PChar->pushPacket<CPetSyncPacket>(PChar);
             }
 
             updatemask = 0;
@@ -676,12 +673,12 @@ void CMobEntity::PostTick()
     }
 }
 
-float CMobEntity::GetRoamDistance()
+auto CMobEntity::GetRoamDistance() const -> float
 {
     return (float)getMobMod(xi::MobMod::RoamDistance);
 }
 
-float CMobEntity::GetRangedAttackRange()
+auto CMobEntity::GetRangedAttackRange() -> float
 {
     // Defaulted range is 14 as observed on all retail fomor.
     // In the case this changes for other ranger/ninja types use mobmod
@@ -689,7 +686,7 @@ float CMobEntity::GetRangedAttackRange()
     return rangedAttackRange > 0 ? static_cast<float>(rangedAttackRange) : 14.0f;
 }
 
-bool CMobEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags)
+auto CMobEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags) -> bool
 {
     TracyZoneScopedN("CMobEntity::ValidTarget");
 
@@ -790,7 +787,7 @@ void CMobEntity::Spawn()
     {
         for (int32 i = 1; i < getMobMod(xi::MobMod::Assist) + 1; i++)
         {
-            CMobEntity* PMob = (CMobEntity*)GetEntity(targid + i, TYPE_MOB);
+            CMobEntity* PMob = static_cast<CMobEntity*>(GetEntity(targid + i, TYPE_MOB));
 
             if (PMob != nullptr)
             {
@@ -819,7 +816,7 @@ void CMobEntity::Spawn()
             waypoints.push_back({ point, timer::duration::zero(), false });
         }
 
-        if (PAI->PathFind->PathThrough(std::move(waypoints), PATHFLAG_PATROL))
+        if (PAI->PathFind->PathThrough(std::move(waypoints), PATHFLAG_PATROL) && PAI->CanFollowPath())
         {
             PAI->PathFind->FollowPath(timer::now());
         }
@@ -830,7 +827,8 @@ void CMobEntity::Spawn()
     // Roam immediately on spawn
     const auto minTurns = static_cast<uint8>(getMobMod(xi::MobMod::RoamTurnsMin));
     const auto maxTurns = static_cast<uint8>(getMobMod(xi::MobMod::RoamTurns));
-    if (CanRoam() && PAI->PathFind->RoamAround(GetRoamAnchor(), GetRoamDistance(), minTurns, maxTurns, m_roamFlags, roamRegion_))
+    const bool isWorm   = (m_roamFlags & xi::RoamFlag::Worm) != xi::RoamFlag::None;
+    if (!PAI->PathFind->IsFollowingPath() && CanRoam() && !isWorm && PAI->PathFind->RoamAround(GetRoamAnchor(), GetRoamDistance(), minTurns, maxTurns, m_roamFlags, roamRegion_) && PAI->CanFollowPath())
     {
         PAI->PathFind->FollowPath(timer::now());
     }
@@ -867,7 +865,7 @@ void CMobEntity::DistributeRewards()
 
         // Add mob kill for Beastmen influence
         if (PChar->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Signet) &&
-            loc.zone->GetRegionID() <= REGION_TYPE::TAVNAZIA)
+            loc.zone->GetRegionID() <= xi::Region::TavnazianArchipelago)
         {
             conquest::AddMobKills(1, loc.zone->GetRegionID());
         }
@@ -889,7 +887,7 @@ void CMobEntity::DistributeRewards()
                     RoeDatagramList datagrams;
                     datagrams.emplace_back("mob", this);
                     datagrams.emplace_back("atkType", static_cast<uint8>(this->BattleHistory.lastHitTaken_atkType));
-                    roeutils::event(ROE_MOBKILL, (CCharEntity*)PMember, datagrams);
+                    roeutils::event(ROE_MOBKILL, static_cast<CCharEntity*>(PMember), datagrams);
                 }
             });
             // clang-format on
@@ -898,6 +896,17 @@ void CMobEntity::DistributeRewards()
             {
                 charutils::DistributeExperiencePoints(PChar, this);
                 charutils::DistributeCapacityPoints(PChar, this);
+            }
+
+            // JP wiki: a Monipulator never earns gil, and finds items only under Belligerency. Retail shows only crystals and seals.
+            if (PChar->m_PMonstrosity)
+            {
+                if (PChar->m_PMonstrosity->Belligerency)
+                {
+                    DropItems(PChar);
+                }
+
+                return;
             }
 
             // check for gil (beastmen drop gil, some NMs drop gil)
@@ -1111,7 +1120,7 @@ void CMobEntity::DropItems(CCharEntity* PChar)
 
     const DropList_t* drops = dropList();
 
-    if (!getMobMod(xi::MobMod::NoDrops) && drops != nullptr && (!drops->Items.empty() || !drops->Groups.empty() || PAI->EventHandler.hasListener("ITEM_DROPS")))
+    if (!getMobMod(xi::MobMod::NoDrops) && PChar->m_PMonstrosity == nullptr && drops != nullptr && (!drops->Items.empty() || !drops->Groups.empty() || PAI->EventHandler.hasListener("ITEM_DROPS")))
     {
         // THLvl determines the drop rate.
         auto thDropRateFunction = lua["xi"]["combat"]["treasureHunter"]["getDropRate"];
@@ -1175,7 +1184,7 @@ void CMobEntity::DropItems(CCharEntity* PChar)
     }
 
     xi::ZoneType zoneType  = zoneutils::GetZone(PChar->getZone())->GetTypeMask();
-    bool         validZone = !((this->m_Type & xi::MobType::Battlefield) != xi::MobType::Normal) && !((zoneType & xi::ZoneType::Dynamis) != xi::ZoneType::Unknown) && loc.zone->GetRegionID() != REGION_TYPE::LUMORIA;
+    bool         validZone = !((this->m_Type & xi::MobType::Battlefield) != xi::MobType::Normal) && !((zoneType & xi::ZoneType::Dynamis) != xi::ZoneType::Unknown) && loc.zone->GetRegionID() != xi::Region::Lumoria;
 
     // Check if mob can drop seals -- mobmod to disable drops, zone type isnt battlefield/dynamis, mob is stronger than Too Weak, or mobmod for EXP bonus is -100 or lower (-100% exp)
     if (!getMobMod(xi::MobMod::NoDrops) && validZone && charutils::CheckMob(m_HiPCLvl, this) > EMobDifficulty::TooWeak && getMobMod(xi::MobMod::ExpBonus) > -100)
@@ -1194,7 +1203,7 @@ void CMobEntity::DropItems(CCharEntity* PChar)
 
         // Check for geode/avatarites drops
         // Only one type of geode can drop per mob
-        if (!isNotorious && xirand::GetRandomNumber(100) < 20 && CanAddSpecial(LootRecastID::Geode))
+        if (!isNotorious && PChar->m_PMonstrosity == nullptr && xirand::GetRandomNumber(100) < 20 && CanAddSpecial(LootRecastID::Geode))
         {
             if (const auto geodes = GetEligibleGeodes(); !geodes.empty())
             {
@@ -1206,41 +1215,41 @@ void CMobEntity::DropItems(CCharEntity* PChar)
         // Begin Adding Crystals
         if (m_Element > 0)
         {
-            REGION_TYPE      regionID       = PChar->loc.zone->GetRegionID();
+            xi::Region       regionID       = PChar->loc.zone->GetRegionID();
             xi::StatusEffect requiredEffect = xi::StatusEffect::None;
 
             switch (regionID)
             {
                 // Sanction Regions
-                case REGION_TYPE::WEST_AHT_URHGAN:
-                case REGION_TYPE::MAMOOL_JA_SAVAGE:
-                case REGION_TYPE::HALVUNG:
-                case REGION_TYPE::ARRAPAGO:
-                case REGION_TYPE::ALZADAAL:
+                case xi::Region::WestAhtUrhgan:
+                case xi::Region::MamoolJaSavage:
+                case xi::Region::Halvung:
+                case xi::Region::Arrapago:
+                case xi::Region::Alzadaal:
                     requiredEffect = xi::StatusEffect::Sanction;
                     break;
 
                 // Sigil Regions
-                case REGION_TYPE::RONFAURE_FRONT:
-                case REGION_TYPE::NORVALLEN_FRONT:
-                case REGION_TYPE::GUSTABERG_FRONT:
-                case REGION_TYPE::DERFLAND_FRONT:
-                case REGION_TYPE::SARUTA_FRONT:
-                case REGION_TYPE::ARAGONEAU_FRONT:
-                case REGION_TYPE::FAUREGANDI_FRONT:
-                case REGION_TYPE::VALDEAUNIA_FRONT:
+                case xi::Region::RonfaureFront:
+                case xi::Region::NorvallenFront:
+                case xi::Region::GustabergFront:
+                case xi::Region::DerflandFront:
+                case xi::Region::SarutabarutaFront:
+                case xi::Region::AragoneuFront:
+                case xi::Region::FauregandiFront:
+                case xi::Region::ValdeauniaFront:
                     requiredEffect = xi::StatusEffect::Sigil;
                     break;
 
                 // Ionis Regions
-                case REGION_TYPE::ADOULIN_ISLANDS:
-                case REGION_TYPE::EAST_ULBUKA:
+                case xi::Region::AdoulinIslands:
+                case xi::Region::EastUlbuka:
                     requiredEffect = xi::StatusEffect::Ionis;
                     break;
 
                 // Signet Regions
                 default:
-                    if (regionID < REGION_TYPE::TAVNAZIA && conquest::GetRegionOwner(regionID) != NATION_BEASTMEN)
+                    if (regionID < xi::Region::TavnazianArchipelago && conquest::GetRegionOwner(regionID) != xi::Nation::Beastmen)
                     {
                         requiredEffect = xi::StatusEffect::Signet;
                     }
@@ -1252,11 +1261,14 @@ void CMobEntity::DropItems(CCharEntity* PChar)
                 return;
             }
 
+            // A Monipulator under Belligerency finds crystals without Signet. Monipulators never party.
+            const auto belligerent = PChar->m_PMonstrosity != nullptr && PChar->m_PMonstrosity->Belligerency;
+
             uint8 playersNearby = 0;
             // clang-format off
-            PChar->ForParty([this, &playersNearby, requiredEffect](CBattleEntity* PMember)
+            PChar->ForParty([this, &playersNearby, requiredEffect, belligerent](CBattleEntity* PMember)
             {
-                if (PMember->StatusEffectContainer->HasStatusEffect(requiredEffect) &&
+                if ((PMember->StatusEffectContainer->HasStatusEffect(requiredEffect) || belligerent) &&
                     PMember->getZone() == getZone() &&
                     distance(PMember->loc.p, loc.p) < 100)
                 {
@@ -1294,7 +1306,7 @@ void CMobEntity::DropItems(CCharEntity* PChar)
     }
 }
 
-bool CMobEntity::CanAttack(CBattleEntity* PTarget, std::unique_ptr<CBasicPacket>& errMsg)
+auto CMobEntity::CanAttack(CBattleEntity* PTarget, std::unique_ptr<CBasicPacket>& errMsg) -> bool
 {
     TracyZoneScopedN("CMobEntity::CanAttack");
 
@@ -1368,16 +1380,16 @@ void CMobEntity::OnEngage(CAttackState& state)
         if (PTarget->objtype == TYPE_PET)
         {
             PPet    = state.target().resolve();
-            PTarget = ((CPetEntity*)PTarget)->PMaster;
+            PTarget = static_cast<CPetEntity*>(PTarget)->PMaster;
         }
 
         // TODO: Supertanking might be effected by this block when we don't want it to be.
         // Things like Ambuscade "don't have" supertanking, though.
         // This block apparently only effects rare things like NW apollyon, so might be ok for now.
-        if (PTarget->objtype == TYPE_PC)
+        if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget))
         {
             // clang-format off
-            ((CCharEntity*)PTarget)->ForAlliance([this, PTarget, range](CBattleEntity* PMember)
+            PChar->ForAlliance([this, PTarget, range](CBattleEntity* PMember)
             {
                 auto currentDistance = distance(PMember->loc.p, PTarget->loc.p);
                 if (currentDistance < range)
@@ -1387,7 +1399,7 @@ void CMobEntity::OnEngage(CAttackState& state)
             });
             // clang-format on
 
-            this->PEnmityContainer->UpdateEnmity((PPet ? (CBattleEntity*)PPet : (CBattleEntity*)PTarget), 0, 1); // Set VE so target doesn't change
+            this->PEnmityContainer->UpdateEnmity((PPet ? static_cast<CBattleEntity*>(PPet) : static_cast<CBattleEntity*>(PTarget)), 0, 1); // Set VE so target doesn't change
         }
     }
     TapDeaggroTime();
@@ -1417,6 +1429,12 @@ void CMobEntity::OnDespawn(CDespawnState& /*unused*/)
 
     FadeOut();
 
+    // An idle pet leaves with its master. A fighting pet leaves once its fight ends, even if the master is back by then.
+    if (auto* PMobPet = dynamic_cast<CMobEntity*>(PPet); PMobPet && PMobPet->PMaster == this && PMobPet->getMobMod(xi::MobMod::NoDespawn) == 0)
+    {
+        PMobPet->SetDespawnTime(1ms);
+    }
+
     luautils::OnMobDespawn(this);
     PAI->EventHandler.triggerListener("DESPAWN", this);
 }
@@ -1428,6 +1446,11 @@ void CMobEntity::Die()
     if (PBattlefield != nullptr)
     {
         PBattlefield->handleDeath(this);
+    }
+
+    if (spawnSlot)
+    {
+        spawnSlot->OnKill(this);
     }
 
     PEnmityContainer->Clear();
@@ -1462,7 +1485,7 @@ void CMobEntity::Die()
     }));
     // clang-format on
 
-    if (PMaster && PMaster->PPet == this && PMaster->objtype == TYPE_PC)
+    if (PMaster && PMaster->PPet == this && dynamic_cast<const CCharEntity*>(PMaster) != nullptr)
     {
         petutils::DetachPet(PMaster);
     }
@@ -1517,7 +1540,7 @@ void CMobEntity::OnCastInterrupted(CMagicState& state, action_t& action, MsgBasi
     }
 }
 
-bool CMobEntity::OnAttack(CAttackState& state, action_t& action)
+auto CMobEntity::OnAttack(CAttackState& state, action_t& action) -> bool
 {
     TracyZoneScopedN("CMobEntity::OnAttack");
 
@@ -1533,7 +1556,7 @@ bool CMobEntity::OnAttack(CAttackState& state, action_t& action)
     }
 }
 
-bool CMobEntity::isWideScannable()
+auto CMobEntity::isWideScannable() -> bool
 {
     return CBaseEntity::isWideScannable() && !getMobMod(xi::MobMod::NoWidescan);
 }

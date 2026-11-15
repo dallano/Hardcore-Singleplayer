@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -27,6 +27,7 @@
 
 #include "lua/luautils.h"
 
+#include "entities/char_entity.h"
 #include "instance_loader.h"
 #include "zoneutils.h"
 
@@ -39,12 +40,12 @@
 namespace instanceutils
 {
 
+namespace
+{
+
 HashMap<uint16, InstanceData_t>       InstanceData;
 std::queue<std::pair<uint32, uint16>> LoadQueue; // player id, instance id
 detail::LazyLoadState                 lazyLoad;
-
-namespace
-{
 
 auto GetInstancesAssignedToThisProcess(IPP mapIPP) -> std::vector<uint16>
 {

@@ -85,6 +85,18 @@ local getValidJugPetID = function(player)
     return nil
 end
 
+local function doSic(mob)
+    if mob:getTP() >= 1000 then
+        mob:setLocalVar('sicQueued', 0)
+        mob:useMobAbility()
+    elseif mob:hasSpellList() then
+        mob:setLocalVar('sicQueued', 0)
+        mob:castSpell()
+    else
+        mob:queue(0, doSic)
+    end
+end
+
 xi.job_utils.beastmaster.getCharmChance = function(charmer, target, includeMods)
     if
         not charmer or                                -- Invalid charmer
@@ -511,7 +523,7 @@ xi.job_utils.beastmaster.useTame = function(player, target, ability)
     end
 end
 
-xi.job_utils.beastmaster.useReward = function(player, target, ability)
+xi.job_utils.beastmaster.useReward = function(player, target, ability, action)
     -- 1st need to get the pet food is equipped in the range slot.
     local rangeObj         = xi.equipment.getUsableEquipID(player, xi.slot.AMMO)
     local minimumHealing   = 0
@@ -523,6 +535,9 @@ xi.job_utils.beastmaster.useReward = function(player, target, ability)
     local pet              = player:getPet()
     local petCurrentHP     = pet:getHP()
     local petMaxHP         = pet:getMaxHP()
+
+    -- Set target to pet for messaging
+    action:ID(player:getID(), pet:getID())
 
     -- Need to start to calculate the HP to restore to the pet.
     -- Please note that I used this as base for the calculations:
@@ -588,6 +603,7 @@ xi.job_utils.beastmaster.useReward = function(player, target, ability)
         totalHealing = diff
     end
 
+    -- Note: this does not seem to add enmity to the pet or the player
     pet:addHP(totalHealing)
     pet:wakeUp()
 
@@ -596,8 +612,6 @@ xi.job_utils.beastmaster.useReward = function(player, target, ability)
     pet:delStatusEffect(xi.effect.REGEN)
     pet:addStatusEffect(xi.effect.REGEN, { power = regenAmount, duration = regenTime, origin = player, tick = 3 }) -- 3 = tick, each 3 seconds.
     player:removeAmmo(1)
-
-    pet:updateEnmityFromCure(pet, totalHealing)
 
     return totalHealing
 end
@@ -626,17 +640,14 @@ xi.job_utils.beastmaster.useSnarl = function(player, target, ability)
 end
 
 xi.job_utils.beastmaster.useSic = function(player, target, ability)
-    local function doSic(mob)
-        if mob:getTP() >= 1000 then
-            mob:useMobAbility()
-        elseif mob:hasSpellList() then
-            mob:castSpell()
-        else
-            mob:queue(0, doSic)
-        end
+    local pet = player:getPet()
+
+    if pet:getLocalVar('sicQueued') == 1 then
+        return
     end
 
-    player:getPet():queue(0, doSic)
+    pet:setLocalVar('sicQueued', 1)
+    pet:queue(0, doSic)
 end
 
 xi.job_utils.beastmaster.useHeel = function(player, target, ability)

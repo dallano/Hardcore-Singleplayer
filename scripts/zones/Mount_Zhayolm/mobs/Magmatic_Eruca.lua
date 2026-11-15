@@ -15,10 +15,4 @@ local entity = {}
 entity.onMobDeath = function(mob, player, optParams)
     xi.alphamob.spawnAlpha(mob, player, optParams)
 end
-
-entity.onMobDespawn = function(mob)
-    local params = { }
-    xi.mob.phOnDespawn(mob, zones[xi.zone.MOUNT_ZHAYOLM].mob.ENERGETIC_ERUCA, 10, 86400, params) -- 24 hours
-end
-
 return entity

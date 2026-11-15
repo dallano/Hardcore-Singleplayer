@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -24,6 +24,7 @@
 #include "ability.h"
 #include "ai/ai_container.h"
 #include "entities/char_entity.h"
+#include "enums/msg_basic.h"
 #include "items/item_weapon.h"
 #include "latent_effect_container.h"
 #include "packets/s2c/0x029_battle_message.h"
@@ -34,14 +35,12 @@
 #include "utils/charutils.h"
 #include "weapon_skill.h"
 
-CPlayerController::CPlayerController(CCharEntity* _PChar)
-: CController(_PChar)
+CPlayerController::CPlayerController(CCharEntity* character)
+: CController(character)
 {
 }
 
-CPlayerController::~CPlayerController()
-{
-}
+CPlayerController::~CPlayerController() = default;
 
 auto CPlayerController::Tick(timer::time_point /*tick*/) -> Task<void>
 {
@@ -51,7 +50,7 @@ auto CPlayerController::Tick(timer::time_point /*tick*/) -> Task<void>
 auto CPlayerController::Cast(const EntityId target, SpellID spellid) -> bool
 {
     auto* PChar = static_cast<CCharEntity*>(POwner);
-    if (canAct() && !PChar->PRecastContainer->HasRecast(RECAST_MAGIC, static_cast<Recast>(spellid), 0s))
+    if (canAct() && !PChar->PRecastContainer->HasRecast(xi::RecastType::Magic, static_cast<xi::Recast>(spellid), 0s))
     {
         if (const auto PTarget = target.resolve<CBattleEntity>(); PTarget && PTarget->PAI->IsUntargetable())
         {
@@ -76,7 +75,7 @@ auto CPlayerController::Engage(const EntityId& target) -> bool
     {
         if (distance(PChar->loc.p, PTarget->loc.p) < 30)
         {
-            if (m_lastAttackTime + std::chrono::milliseconds(PChar->GetWeaponDelay(false)) < timer::now())
+            if (timer::now() >= m_engageLockedUntil)
             {
                 if (CController::Engage(target))
                 {
@@ -201,9 +200,9 @@ auto CPlayerController::Ability(EntityId target, const uint16 abilityid) -> bool
             PChar->pushPacket<GP_SERV_COMMAND_BATTLE_MESSAGE>(PChar, PChar, 0, 0, MsgBasic::UnableToUseJobAbility);
             return false;
         }
-        if (PChar->PRecastContainer->HasRecast(RECAST_ABILITY, PAbility->getRecastId(), PAbility->getRecastTime()))
+        if (PChar->PRecastContainer->HasRecast(xi::RecastType::Ability, PAbility->getRecastId(), PAbility->getRecastTime()))
         {
-            Recast_t* recast = PChar->PRecastContainer->GetRecast(RECAST_ABILITY, PAbility->getRecastId());
+            Recast_t* recast = PChar->PRecastContainer->GetRecast(xi::RecastType::Ability, PAbility->getRecastId());
             // Set recast time to the normal recast time minus any charge time.
             // Abilities without a charge will have zero chargeTime
             timer::duration currentRecast = recast->TimeStamp - timer::now() + recast->RecastTime;
@@ -273,6 +272,11 @@ void CPlayerController::setLastAttackTime(timer::time_point _lastAttackTime)
     m_lastAttackTime = _lastAttackTime;
 }
 
+void CPlayerController::setEngageLockedUntil(const timer::time_point engageLockedUntil)
+{
+    m_engageLockedUntil = engageLockedUntil;
+}
+
 auto CPlayerController::getLastSpellFinishedTime() -> timer::time_point
 {
     return m_spellFinishedTime;
@@ -283,9 +287,9 @@ void CPlayerController::setLastSpellFinishedTime(timer::time_point _spellFinishe
     m_spellFinishedTime = _spellFinishedTime;
 }
 
-void CPlayerController::setLastErrMsgTime(timer::time_point _LastErrMsgTime)
+void CPlayerController::setLastErrMsgTime(timer::time_point errMsgTime)
 {
-    m_errMsgTime = _LastErrMsgTime;
+    m_errMsgTime = errMsgTime;
 }
 
 auto CPlayerController::getLastErrMsgTime() -> timer::time_point

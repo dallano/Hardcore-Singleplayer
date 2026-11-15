@@ -9,6 +9,7 @@
 ---@field events CClientEntityPairEvents Event helper methods
 ---@field entities CClientEntityPairEntities Entity helper methods
 ---@field packets CClientEntityPairPackets Packet helper methods
+---@field network CClientEntityPairNetwork Datagram-level client, created on first use
 local CClientEntityPair = {}
 
 ---@class ZonePosition
@@ -46,6 +47,13 @@ end
 ---@nodiscard
 ---@return string
 function CClientEntityPair:getSearchMessage()
+end
+
+---Linkshell id in slot 1 or 2, 0 if none
+---@nodiscard
+---@param lsNum integer 1 or 2
+---@return integer
+function CClientEntityPair:getLinkshellId(lsNum)
 end
 
 ---Get the inventory slot of an item with the specified quantity.

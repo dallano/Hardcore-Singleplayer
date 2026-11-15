@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2025 LandSandBoat Dev Teams
@@ -20,6 +20,8 @@
 */
 
 #pragma once
+
+#include "common/cbasetypes.h"
 
 // Only add items as utilized in core. There is no need to maintain a complete list
 // here.
@@ -118,11 +120,15 @@ enum ITEMID : uint16
     AURORA_CRYSTAL                 = 4244,
     TWILIGHT_CRYSTAL               = 4245,
     GYSAHL_GREENS                  = 4545,
+    GUGRUSAURUS                    = 5127,
+    LIK                            = 5129,
     COPY_OF_THE_BALLISTA_REDBOOK   = 5300,
     PAGE_OF_THE_BALLISTA_WHITEBOOK = 5303,
     COPY_OF_THE_BRENNER_BLUEBOOK   = 5323,
     PAGE_OF_THE_BRENNER_BLACKBOOK  = 5326,
     GLOWING_LAMP                   = 5414,
+    MATSYA                         = 5468,
+    ABAIA                          = 5476,
     PYRE_CRYSTAL                   = 6506,
     FROST_CRYSTAL                  = 6507,
     VORTEX_CRYSTAL                 = 6508,
@@ -135,7 +141,14 @@ enum ITEMID : uint16
     FURUSUMI                       = 8804,
     WOODWORKING_SET_25             = 9412,
     COOKING_SET_95                 = 9483,
+    ORANGE_RACING_SILKS            = 11321,
+    BLACK_RACING_SILKS             = 11322,
     PURPLE_RACING_SILKS            = 11323,
+    SKY_BLUE_RACING_SILKS          = 11324,
+    BLUE_RACING_SILKS              = 11325,
+    RED_RACING_SILKS               = 11326,
+    WHITE_RACING_SILKS             = 11327,
+    GREEN_RACING_SILKS             = 11328,
     DREAM_BELL                     = 18863,
     DREAM_BELL_P1                  = 18864,
     LADY_BELL                      = 18868,

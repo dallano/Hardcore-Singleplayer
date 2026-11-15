@@ -22,9 +22,11 @@
 #include "0x096_combine_ask.h"
 
 #include "entities/char_entity.h"
+#include "enums/msg_basic.h"
 #include "enums/msg_std.h"
 #include "items.h"
 #include "items/transactions/synth.h"
+#include "packets/c2s/validation.h"
 #include "packets/s2c/0x022_item_trade_res.h"
 #include "packets/s2c/0x029_battle_message.h"
 #include "universal_container.h"
@@ -69,7 +71,7 @@ const std::set validCrystals = {
 auto GP_CLI_COMMAND_COMBINE_ASK::validate(MapSession* PSession, const CCharEntity* PChar) const -> PacketValidationResult
 {
     return PacketValidator(PChar)
-        .blockedBy({ BlockedState::InEvent, BlockedState::AbnormalStatus, BlockedState::Crafting, BlockedState::PreventAction, BlockedState::Monstrosity })
+        .blockedBy({ BlockedState::InEvent, BlockedState::AbnormalStatus, BlockedState::Crafting, BlockedState::Fishing, BlockedState::PreventAction, BlockedState::Monstrosity })
         .oneOf("Crystal", static_cast<ITEMID>(this->Crystal), validCrystals)
         .range("Items", this->Items, 1, 8);
 }

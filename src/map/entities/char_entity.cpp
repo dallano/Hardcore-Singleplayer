@@ -25,6 +25,7 @@
 #include "common/timer.h"
 #include "common/utils.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "enums/item_lockflg.h"
@@ -54,6 +55,7 @@
 
 #include "ai/ai_container.h"
 #include "ai/controllers/player_controller.h"
+#include "ai/helpers/action_queue.h"
 #include "ai/helpers/targetfind.h"
 #include "ai/states/ability_state.h"
 #include "ai/states/attack_state.h"
@@ -73,11 +75,12 @@
 #include "conquest_system.h"
 #include "data/enums/claim_type.h"
 #include "data/enums/mob_mod.h"
-#include "enums/recast.h"
+#include "data/enums/recast.h"
 #include "ipc_client.h"
 #include "item_container.h"
 #include "items/item_equipment.h"
 #include "items/item_furnishing.h"
+#include "items/item_linkshell.h"
 #include "items/item_usable.h"
 #include "items/item_weapon.h"
 #include "items/transactions/npc_trade.h"
@@ -88,6 +91,7 @@
 #include "linkshell.h"
 #include "mobskill.h"
 #include "modifier.h"
+#include "monstrosity.h"
 #include "notoriety_container.h"
 #include "packets/s2c/0x020_item_attr.h"
 #include "packets/s2c/0x028_battle2.h"
@@ -110,51 +114,38 @@
 #include "weapon_skill.h"
 
 CCharEntity::CCharEntity()
-: m_PlayTime(0s)
+: eventPreparation(new EventPrep())
+, currentEvent(new EventInfo())
+, TradeContainer(new CTradeContainer())
+, Container(new CTradeContainer())
+, UContainer(new CUContainer())
+, m_PlayTime(0s)
 {
     TracyZoneScoped;
 
     objtype     = TYPE_PC;
     m_EcoSystem = xi::Ecosystem::Humanoid;
 
-    eventPreparation = new EventPrep();
-    currentEvent     = new EventInfo();
-
-    inSequence   = false;
-    gotMessage   = false;
-    m_Locked     = false;
-    m_isPCHidden = false;
-
-    accid        = 0;
-    m_GMlevel    = 0;
-    m_isGMHidden = false;
-
     allegiance = xi::Allegiance::Player;
 
-    TradeContainer = new CTradeContainer();
-    Container      = new CTradeContainer();
-    UContainer     = new CUContainer();
-
-    m_Inventory  = std::make_unique<CItemContainer>(LOC_INVENTORY);
-    m_Mogsafe    = std::make_unique<CItemContainer>(LOC_MOGSAFE);
-    m_Storage    = std::make_unique<CItemContainer>(LOC_STORAGE);
-    m_Tempitems  = std::make_unique<CItemContainer>(LOC_TEMPITEMS);
-    m_Moglocker  = std::make_unique<CItemContainer>(LOC_MOGLOCKER);
-    m_Mogsatchel = std::make_unique<CItemContainer>(LOC_MOGSATCHEL);
-    m_Mogsack    = std::make_unique<CItemContainer>(LOC_MOGSACK);
-    m_Mogcase    = std::make_unique<CItemContainer>(LOC_MOGCASE);
-    m_Wardrobe   = std::make_unique<CItemContainer>(LOC_WARDROBE);
-    m_Mogsafe2   = std::make_unique<CItemContainer>(LOC_MOGSAFE2);
-    m_Wardrobe2  = std::make_unique<CItemContainer>(LOC_WARDROBE2);
-    m_Wardrobe3  = std::make_unique<CItemContainer>(LOC_WARDROBE3);
-    m_Wardrobe4  = std::make_unique<CItemContainer>(LOC_WARDROBE4);
-    m_Wardrobe5  = std::make_unique<CItemContainer>(LOC_WARDROBE5);
-    m_Wardrobe6  = std::make_unique<CItemContainer>(LOC_WARDROBE6);
-    m_Wardrobe7  = std::make_unique<CItemContainer>(LOC_WARDROBE7);
-    m_Wardrobe8  = std::make_unique<CItemContainer>(LOC_WARDROBE8);
-    m_RecycleBin = std::make_unique<CItemContainer>(LOC_RECYCLEBIN);
-
-    keys = {};
+    m_Inventory  = std::make_unique<CItemContainer>(LOC_INVENTORY, this);
+    m_Mogsafe    = std::make_unique<CItemContainer>(LOC_MOGSAFE, this);
+    m_Storage    = std::make_unique<CItemContainer>(LOC_STORAGE, this);
+    m_Tempitems  = std::make_unique<CItemContainer>(LOC_TEMPITEMS, this);
+    m_Moglocker  = std::make_unique<CItemContainer>(LOC_MOGLOCKER, this);
+    m_Mogsatchel = std::make_unique<CItemContainer>(LOC_MOGSATCHEL, this);
+    m_Mogsack    = std::make_unique<CItemContainer>(LOC_MOGSACK, this);
+    m_Mogcase    = std::make_unique<CItemContainer>(LOC_MOGCASE, this);
+    m_Wardrobe   = std::make_unique<CItemContainer>(LOC_WARDROBE, this);
+    m_Mogsafe2   = std::make_unique<CItemContainer>(LOC_MOGSAFE2, this);
+    m_Wardrobe2  = std::make_unique<CItemContainer>(LOC_WARDROBE2, this);
+    m_Wardrobe3  = std::make_unique<CItemContainer>(LOC_WARDROBE3, this);
+    m_Wardrobe4  = std::make_unique<CItemContainer>(LOC_WARDROBE4, this);
+    m_Wardrobe5  = std::make_unique<CItemContainer>(LOC_WARDROBE5, this);
+    m_Wardrobe6  = std::make_unique<CItemContainer>(LOC_WARDROBE6, this);
+    m_Wardrobe7  = std::make_unique<CItemContainer>(LOC_WARDROBE7, this);
+    m_Wardrobe8  = std::make_unique<CItemContainer>(LOC_WARDROBE8, this);
+    m_RecycleBin = std::make_unique<CItemContainer>(LOC_RECYCLEBIN, this);
 
     m_SpellList.reset();
     std::memset(&m_LearnedAbilities, 0, sizeof(m_LearnedAbilities));
@@ -318,14 +309,11 @@ CCharEntity::~CCharEntity()
             }
             if (PParty->GetSyncTarget() != nullptr)
             {
-                uint8 count = 0;
-                for (uint32 i = 0; i < PParty->members.size(); ++i)
-                {
-                    if (PParty->members.at(i) != this && PParty->members.at(i)->getZone() == PParty->GetSyncTarget()->getZone())
-                    {
-                        count++;
-                    }
-                }
+                const auto count = static_cast<uint8>(std::ranges::count_if(PParty->members,
+                                                                            [&](const auto* member)
+                                                                            {
+                                                                                return member != this && member->getZone() == PParty->GetSyncTarget()->getZone();
+                                                                            }));
                 if (count < 2) // 3, because one is zoning out - thus at least 2 will be left
                 {
                     PParty->SetSyncTarget("", MsgStd::LevelSyncRemoveTooFewMembers);
@@ -352,12 +340,6 @@ CCharEntity::~CCharEntity()
         }
     }
 
-    SpawnPCList.clear();
-    SpawnNPCList.clear();
-    SpawnMOBList.clear();
-    SpawnPETList.clear();
-    SpawnTRUSTList.clear();
-
     if (PParty)
     {
         PParty->PopMember(this);
@@ -383,12 +365,12 @@ CCharEntity::~CCharEntity()
     }
 }
 
-uint8 CCharEntity::GetGender()
+auto CCharEntity::GetGender() -> uint8
 {
     return (look.race) % 2 ^ (look.race > 6);
 }
 
-bool CCharEntity::isPacketListEmpty()
+auto CCharEntity::isPacketListEmpty() -> bool
 {
     return PacketList.empty();
 }
@@ -398,22 +380,19 @@ auto CCharEntity::getPacketList() const -> const std::deque<std::unique_ptr<CBas
     return PacketList;
 }
 
-auto CCharEntity::getPacketListCopy() -> std::deque<std::unique_ptr<CBasicPacket>>
-{
-    std::deque<std::unique_ptr<CBasicPacket>> PacketListCopy;
-    for (const auto& packet : PacketList)
-    {
-        PacketListCopy.emplace_back(packet->copy());
-    }
-    return PacketListCopy;
-}
-
 void CCharEntity::clearPacketList()
 {
     while (!PacketList.empty())
     {
         std::ignore = popPacket();
     }
+
+    // dropped spawns never reached the client, so let the spawn passes send them again
+    SpawnPCList.clear();
+    SpawnNPCList.clear();
+    SpawnMOBList.clear();
+    SpawnPETList.clear();
+    SpawnTRUSTList.clear();
 }
 
 void CCharEntity::pushPacket(std::unique_ptr<CBasicPacket>&& packet)
@@ -446,15 +425,7 @@ void CCharEntity::updateEntityPacket(CBaseEntity* PEntity, ENTITYUPDATE type, ui
     auto       itr              = EntityUpdatePackets.find(PEntity->id);
     const bool hasPendingPacket = itr != EntityUpdatePackets.end() && itr->second != nullptr;
 
-    auto* PChar = [&]() -> CCharEntity*
-    {
-        if (PEntity->objtype == TYPE_PC)
-        {
-            return static_cast<CCharEntity*>(PEntity);
-        }
-
-        return nullptr;
-    }();
+    auto* PChar = dynamic_cast<CCharEntity*>(PEntity);
 
     if (hasPendingPacket)
     {
@@ -513,7 +484,7 @@ auto CCharEntity::popPacket() -> std::unique_ptr<CBasicPacket>
     return PPacket;
 }
 
-size_t CCharEntity::getPacketCount()
+auto CCharEntity::getPacketCount() -> size_t
 {
     return PacketList.size();
 }
@@ -526,7 +497,24 @@ void CCharEntity::erasePackets(uint8 num)
     }
 }
 
-bool CCharEntity::isPacketFiltered(std::unique_ptr<CBasicPacket>& packet)
+// Only for types popPacket keeps no bookkeeping for
+void CCharEntity::erasePacketsOfType(const std::span<const uint16> types)
+{
+    std::erase_if(
+        PacketList,
+        [&](const auto& PPacket)
+        {
+            return std::ranges::contains(types, PPacket->getType());
+        });
+}
+
+void CCharEntity::movePacketsToFront(const std::size_t count)
+{
+    const auto moved = std::min(count, PacketList.size());
+    std::rotate(PacketList.begin(), PacketList.end() - static_cast<std::ptrdiff_t>(moved), PacketList.end());
+}
+
+auto CCharEntity::isPacketFiltered(std::unique_ptr<CBasicPacket>& packet) const -> bool
 {
     // Filter others synthesis results
     if (packet->getType() == 0x70 && playerConfig.MessageFilter.others_synthesis_and_fishing_results)
@@ -537,29 +525,43 @@ bool CCharEntity::isPacketFiltered(std::unique_ptr<CBasicPacket>& packet)
     return false;
 }
 
-bool CCharEntity::isNewPlayer() const
+auto CCharEntity::isNewPlayer() const -> bool
 {
     return !playerConfig.NewAdventurerOffFlg;
 }
 
-bool CCharEntity::isSeekingParty() const
+auto CCharEntity::isSeekingParty() const -> bool
 {
     return playerConfig.InviteFlg;
 }
 
-bool CCharEntity::isAnon() const
+auto CCharEntity::isAnon() const -> bool
 {
     return playerConfig.AnonymityFlg;
 }
 
-bool CCharEntity::isAway() const
+auto CCharEntity::isAway() const -> bool
 {
     return playerConfig.AwayFlg;
 }
 
-bool CCharEntity::hasAutoTargetEnabled() const
+auto CCharEntity::hasAutoTargetEnabled() const -> bool
 {
     return !playerConfig.AutoTargetOffFlg;
+}
+
+auto CCharEntity::heldSlots(const uint8 location) const -> uint8
+{
+    uint8 held = 0;
+    for (const auto& transaction : transactions_)
+    {
+        if (transaction->isOpen())
+        {
+            held += transaction->heldSlots(location);
+        }
+    }
+
+    return held;
 }
 
 auto CCharEntity::isCrafting() const -> bool
@@ -684,12 +686,12 @@ auto CCharEntity::shouldPetPersistThroughZoning() const -> bool
            (petType == PET_TYPE::JUG_PET && settings::get<bool>("map.KEEP_JUGPET_THROUGH_ZONING"));
 }
 
-void CCharEntity::setAutomatonFrame(const AutomatonFrame frame)
+void CCharEntity::setAutomatonFrame(const xi::AutomatonFrame frame)
 {
     automatonInfo_.equip.frame = frame;
 }
 
-void CCharEntity::setAutomatonHead(const AutomatonHead head)
+void CCharEntity::setAutomatonHead(const xi::AutomatonHead head)
 {
     automatonInfo_.equip.head = head;
 }
@@ -731,12 +733,12 @@ void CCharEntity::setAutomatonElementalCapacityBonus(const uint8 bonus)
     automatonInfo_.elementalCapacityBonus = bonus;
 }
 
-auto CCharEntity::getAutomatonFrame() const -> AutomatonFrame
+auto CCharEntity::getAutomatonFrame() const -> xi::AutomatonFrame
 {
     return automatonInfo_.equip.frame;
 }
 
-auto CCharEntity::getAutomatonHead() const -> AutomatonHead
+auto CCharEntity::getAutomatonHead() const -> xi::AutomatonHead
 {
     return automatonInfo_.equip.head;
 }
@@ -754,14 +756,7 @@ auto CCharEntity::getAutomatonAttachment(const uint8 slotid) const -> uint8
 
 auto CCharEntity::hasAutomatonAttachment(const uint8 attachment) const -> bool
 {
-    for (auto&& attachmentid : automatonInfo_.equip.attachments)
-    {
-        if (attachmentid == attachment)
-        {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::contains(automatonInfo_.equip.attachments, attachment);
 }
 
 auto CCharEntity::getAutomatonElementMax(const uint8 element) const -> uint8
@@ -849,9 +844,28 @@ void CCharEntity::setLastProposalCloseTime(timer::time_point t)
     lastProposalCloseTime_ = t;
 }
 
-auto CCharEntity::inMogHouse() const -> bool
+auto CCharEntity::inMogHouse(const xi::MogHouse kind) const -> bool
 {
-    return m_moghouseID != 0;
+    switch (kind)
+    {
+        case xi::MogHouse::Own:
+            return m_moghouseID == id;
+        case xi::MogHouse::Visiting:
+            return m_moghouseID != 0 && m_moghouseID != id;
+        case xi::MogHouse::Any:
+        default:
+            return m_moghouseID != 0;
+    }
+}
+
+auto CCharEntity::moghouse() -> MogHouseContainer&
+{
+    return moghouse_;
+}
+
+auto CCharEntity::moghouse() const -> const MogHouseContainer&
+{
+    return moghouse_;
 }
 
 auto CCharEntity::gmCallContainer() -> GMCallContainer&
@@ -864,7 +878,7 @@ auto CCharEntity::maze() -> maze_t&
     return maze_;
 }
 
-int8 CCharEntity::getShieldSize()
+auto CCharEntity::getShieldSize() const -> int8
 {
     CItemEquipment* PItem = getEquip(SLOT_SUB);
 
@@ -881,7 +895,7 @@ int8 CCharEntity::getShieldSize()
     return PItem->getShieldSize();
 }
 
-int16 CCharEntity::getShieldDefense()
+auto CCharEntity::getShieldDefense() const -> int16
 {
     CItemEquipment* PItem = getEquip(SLOT_SUB);
 
@@ -893,29 +907,27 @@ int16 CCharEntity::getShieldDefense()
     return 0;
 }
 
-bool CCharEntity::hasBazaar()
+auto CCharEntity::hasBazaar() const -> bool
 {
-    if (isSettingBazaarPrices)
+    // FFXIclopedia: a Monipulator has no bazaar, even one priced before entering.
+    if (isSettingBazaarPrices || m_PMonstrosity != nullptr)
     {
         return false;
     }
 
     CItemContainer* playerInventory = getStorage(LOC_INVENTORY);
-
-    if (playerInventory)
+    if (!playerInventory)
     {
-        for (uint8 slotID = 1; slotID <= playerInventory->GetSize(); ++slotID)
-        {
-            CItem* PItem = playerInventory->GetItem(slotID);
-
-            if ((PItem != nullptr) && (PItem->getCharPrice() != 0))
-            {
-                return true;
-                break;
-            }
-        }
+        return false;
     }
-    return false;
+
+    const auto* PListedItem = playerInventory->FindItem(
+        [](CItem* PItem)
+        {
+            return PItem->getCharPrice() != 0;
+        });
+
+    return PListedItem != nullptr;
 }
 
 void CCharEntity::SetName(const std::string& name)
@@ -928,7 +940,7 @@ void CCharEntity::SetName(const std::string& name)
     }
 }
 
-int16 CCharEntity::addTP(int16 tp)
+auto CCharEntity::addTP(int16 tp) -> int16
 {
     tp = CBattleEntity::addTP(tp);
     PLatentEffectContainer->CheckLatentsTP();
@@ -936,7 +948,7 @@ int16 CCharEntity::addTP(int16 tp)
     return abs(tp);
 }
 
-int32 CCharEntity::addHP(int32 hp)
+auto CCharEntity::addHP(int32 hp) -> int32
 {
     hp = CBattleEntity::addHP(hp);
     PLatentEffectContainer->CheckLatentsHP();
@@ -944,7 +956,7 @@ int32 CCharEntity::addHP(int32 hp)
     return abs(hp);
 }
 
-int32 CCharEntity::addMP(int32 mp)
+auto CCharEntity::addMP(int32 mp) -> int32
 {
     mp = CBattleEntity::addMP(mp);
     PLatentEffectContainer->CheckLatentsMP();
@@ -952,7 +964,7 @@ int32 CCharEntity::addMP(int32 mp)
     return abs(mp);
 }
 
-bool CCharEntity::getStyleLocked() const
+auto CCharEntity::getStyleLocked() const -> bool
 {
     return m_isStyleLocked;
 }
@@ -962,7 +974,7 @@ void CCharEntity::setStyleLocked(bool isStyleLocked)
     m_isStyleLocked = isStyleLocked;
 }
 
-bool CCharEntity::getBlockingAid() const
+auto CCharEntity::getBlockingAid() const -> bool
 {
     return m_isBlockingAid;
 }
@@ -978,7 +990,7 @@ void CCharEntity::SetPlayTime(timer::duration playTime)
     m_SaveTime = timer::now();
 }
 
-timer::duration CCharEntity::GetPlayTime(bool needUpdate)
+auto CCharEntity::GetPlayTime(bool needUpdate) -> timer::duration
 {
     if (needUpdate)
     {
@@ -999,7 +1011,30 @@ auto CCharEntity::getEquip(const SLOTTYPE slot) const -> CItemEquipment*
         return nullptr;
     }
 
-    return static_cast<CItemEquipment*>(equipped_[slot]);
+    auto* PItem = equipped_[slot];
+    if (!PItem || !PItem->isType(ITEM_EQUIPMENT))
+    {
+        return nullptr;
+    }
+
+    return static_cast<CItemEquipment*>(PItem);
+}
+
+auto CCharEntity::getLinkshell(const SLOTTYPE slot) const -> CItemLinkshell*
+{
+    if (slot != SLOT_LINK1 && slot != SLOT_LINK2)
+    {
+        ShowWarningFmt("getLinkshell: slot {} is not a linkshell slot", slot);
+        return nullptr;
+    }
+
+    auto* PItem = equipped_[slot];
+    if (!PItem || !PItem->isType(ITEM_LINKSHELL))
+    {
+        return nullptr;
+    }
+
+    return static_cast<CItemLinkshell*>(PItem);
 }
 
 auto CCharEntity::equipLocation(const uint8 equipSlot) const -> Maybe<ItemLocation>
@@ -1035,7 +1070,7 @@ auto CCharEntity::bindEquip(const uint8 equipSlot, CItem* item) -> bool
         return false;
     }
 
-    if (!xi::items::mark(item, ItemState::Equipped))
+    if (!xi::items::mark(item, xi::ItemState::Equipped))
     {
         return false;
     }
@@ -1054,7 +1089,7 @@ void CCharEntity::clearEquip(const uint8 equipSlot)
 
     if (auto* item = equipped_[equipSlot]; item != nullptr)
     {
-        if (!xi::items::mark(item, ItemState::Free))
+        if (!xi::items::mark(item, xi::ItemState::Free))
         {
             return;
         }
@@ -1073,7 +1108,7 @@ void CCharEntity::ReloadPartyDec()
     m_reloadParty = false;
 }
 
-bool CCharEntity::ReloadParty() const
+auto CCharEntity::ReloadParty() const -> bool
 {
     return m_reloadParty;
 }
@@ -1085,12 +1120,7 @@ void CCharEntity::RemoveTrust(CTrustEntity* PTrust)
         return;
     }
 
-    // clang-format off
-    auto trustIt = std::find_if(PTrusts.begin(), PTrusts.end(), [PTrust](auto trust)
-    {
-        return PTrust == trust;
-    });
-    // clang-format on
+    auto trustIt = std::ranges::find(PTrusts, PTrust);
 
     if (trustIt != PTrusts.end())
     {
@@ -1153,7 +1183,7 @@ auto CCharEntity::Tick(timer::time_point tick) -> Task<void>
         m_deathSyncTime = tick + death_update_frequency;
     }
 
-    if (inMogHouse())
+    if (inMogHouse(xi::MogHouse::Own))
     {
         gardenutils::UpdateGardening(this, SendPacket::Yes);
     }
@@ -1323,11 +1353,22 @@ void CCharEntity::delTrait(CTrait* PTrait)
     charutils::delTrait(this, PTrait->getID());
 }
 
-bool CCharEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags)
+auto CCharEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags) -> bool
 {
     TracyZoneScopedN("CCharEntity::ValidTarget");
 
     if (StatusEffectContainer->GetConfrontationEffect() != PInitiator->StatusEffectContainer->GetConfrontationEffect())
+    {
+        return false;
+    }
+
+    // Belligerents can only harm each other.
+    if (monstrosity::AreBelligerents(PInitiator, this))
+    {
+        return (targetFlags & TARGET_ENEMY) && !isDead();
+    }
+
+    if (allegiance == PInitiator->allegiance && !monstrosity::CanAssist(PInitiator, this))
     {
         return false;
     }
@@ -1382,9 +1423,14 @@ bool CCharEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags)
     return false;
 }
 
-bool CCharEntity::CanUseSpell(CSpell* PSpell)
+auto CCharEntity::CanUseSpell(CSpell* PSpell) -> bool
 {
     TracyZoneScopedN("CCharEntity::CanUseSpell");
+
+    if (m_PMonstrosity && !monstrosity::CanCastSpell(PSpell))
+    {
+        return false;
+    }
 
     return charutils::hasSpell(this, static_cast<uint16>(PSpell->getID())) && CBattleEntity::CanUseSpell(PSpell);
 }
@@ -1411,6 +1457,11 @@ void CCharEntity::OnDisengage(CAttackState& state)
 {
     TracyZoneScopedN("CCharEntity::OnDisengage");
 
+    if (auto* controller = dynamic_cast<CPlayerController*>(PAI->GetController()))
+    {
+        controller->setEngageLockedUntil(timer::now() + state.EngageLockout());
+    }
+
     battleutils::RelinquishClaim(this);
     CBattleEntity::OnDisengage(state);
     if (state.HasErrorMsg())
@@ -1420,7 +1471,7 @@ void CCharEntity::OnDisengage(CAttackState& state)
     PLatentEffectContainer->CheckLatentsWeaponDraw(false);
 }
 
-bool CCharEntity::CanAttack(CBattleEntity* PTarget, std::unique_ptr<CBasicPacket>& errMsg)
+auto CCharEntity::CanAttack(CBattleEntity* PTarget, std::unique_ptr<CBasicPacket>& errMsg) -> bool
 {
     TracyZoneScopedN("CCharEntity::CanAttack");
 
@@ -1457,7 +1508,7 @@ bool CCharEntity::CanAttack(CBattleEntity* PTarget, std::unique_ptr<CBasicPacket
     return true;
 }
 
-bool CCharEntity::OnAttack(CAttackState& state, action_t& action)
+auto CCharEntity::OnAttack(CAttackState& state, action_t& action) -> bool
 {
     TracyZoneScopedN("CCharEntity::OnAttack");
 
@@ -1540,45 +1591,45 @@ void CCharEntity::OnCastFinished(CMagicState& state, action_t& action)
                         isHelix = true;
                         [[fallthrough]];
                     case SPELLFAMILY_STONE:
-                        effect = battleutils::GetSkillChainEffect(PTarget, SKILLCHAIN_ELEMENT::SC_SCISSION, 0, 0);
+                        effect = battleutils::GetSkillChainEffect(PTarget, std::to_underlying(xi::SkillchainType::Scission), 0, 0);
                         break;
                     case SPELLFAMILY_HYDROHELIX:
                         isHelix = true;
                         [[fallthrough]];
                     case SPELLFAMILY_WATER:
-                        effect = battleutils::GetSkillChainEffect(PTarget, SKILLCHAIN_ELEMENT::SC_REVERBERATION, 0, 0);
+                        effect = battleutils::GetSkillChainEffect(PTarget, std::to_underlying(xi::SkillchainType::Reverberation), 0, 0);
                         break;
                     case SPELLFAMILY_ANEMOHELIX:
                         isHelix = true;
                         [[fallthrough]];
                     case SPELLFAMILY_AERO:
-                        effect = battleutils::GetSkillChainEffect(PTarget, SKILLCHAIN_ELEMENT::SC_DETONATION, 0, 0);
+                        effect = battleutils::GetSkillChainEffect(PTarget, std::to_underlying(xi::SkillchainType::Detonation), 0, 0);
                         break;
                     case SPELLFAMILY_PYROHELIX:
                         isHelix = true;
                         [[fallthrough]];
                     case SPELLFAMILY_FIRE:
-                        effect = battleutils::GetSkillChainEffect(PTarget, SKILLCHAIN_ELEMENT::SC_LIQUEFACTION, 0, 0);
+                        effect = battleutils::GetSkillChainEffect(PTarget, std::to_underlying(xi::SkillchainType::Liquefaction), 0, 0);
                         break;
                     case SPELLFAMILY_CRYOHELIX:
                         isHelix = true;
                         [[fallthrough]];
                     case SPELLFAMILY_BLIZZARD:
-                        effect = battleutils::GetSkillChainEffect(PTarget, SKILLCHAIN_ELEMENT::SC_INDURATION, 0, 0);
+                        effect = battleutils::GetSkillChainEffect(PTarget, std::to_underlying(xi::SkillchainType::Induration), 0, 0);
                         break;
                     case SPELLFAMILY_IONOHELIX:
                         isHelix = true;
                         [[fallthrough]];
                     case SPELLFAMILY_THUNDER:
-                        effect = battleutils::GetSkillChainEffect(PTarget, SKILLCHAIN_ELEMENT::SC_IMPACTION, 0, 0);
+                        effect = battleutils::GetSkillChainEffect(PTarget, std::to_underlying(xi::SkillchainType::Impaction), 0, 0);
                         break;
                     case SPELLFAMILY_NOCTOHELIX:
                         isHelix = true;
-                        effect  = battleutils::GetSkillChainEffect(PTarget, SKILLCHAIN_ELEMENT::SC_COMPRESSION, 0, 0);
+                        effect  = battleutils::GetSkillChainEffect(PTarget, std::to_underlying(xi::SkillchainType::Compression), 0, 0);
                         break;
                     case SPELLFAMILY_LUMINOHELIX:
                         isHelix = true;
-                        effect  = battleutils::GetSkillChainEffect(PTarget, SKILLCHAIN_ELEMENT::SC_TRANSFIXION, 0, 0);
+                        effect  = battleutils::GetSkillChainEffect(PTarget, std::to_underlying(xi::SkillchainType::Transfixion), 0, 0);
                         break;
                     default:
                         immanenceApplies = false;
@@ -1689,7 +1740,7 @@ void CCharEntity::OnWeaponSkillFinished(CWeaponSkillState& state, action_t& acti
             PAI->TargetFind->findSingleTarget(PBattleTarget, FINDFLAGS_NONE, TARGET_NONE);
         }
 
-        if (PAI->TargetFind->m_targets.size() == 0)
+        if (PAI->TargetFind->m_targets.empty())
         {
             // There used to be an assumed interrupt handler here.
             // Add a test and capture before reintroducing.
@@ -1794,7 +1845,7 @@ void CCharEntity::OnAbility(CAbilityState& state, action_t& action)
     TracyZoneScoped;
 
     auto* PAbility = state.GetAbility();
-    if (this->PRecastContainer->HasRecast(RECAST_ABILITY, PAbility->getRecastId(), PAbility->getRecastTime()))
+    if (this->PRecastContainer->HasRecast(xi::RecastType::Ability, PAbility->getRecastId(), PAbility->getRecastTime()))
     {
         pushPacket<GP_SERV_COMMAND_BATTLE_MESSAGE>(this, this, 0, 0, MsgBasic::WaitLonger);
         return;
@@ -1817,7 +1868,7 @@ void CCharEntity::OnAbility(CAbilityState& state, action_t& action)
     PAI->TargetFind->findSingleTarget(PTarget, findFlags, PAbility->getValidTarget());
 
     // Check if target is untargetable
-    if (PAI->TargetFind->m_targets.size() == 0)
+    if (PAI->TargetFind->m_targets.empty())
     {
         return;
     }
@@ -1849,11 +1900,11 @@ void CCharEntity::OnAbility(CAbilityState& state, action_t& action)
             auto chargesUsed = timer::count_seconds(PAbility->getRecastTime()); // charge cost is stored in the recast...
 
             //  Can't assign merits via ability ID for Sic/Ready due to shenanigans
-            if (PAbility->getRecastId() == Recast::Sic) // Sic/Ready recast ID
+            if (PAbility->getRecastId() == xi::Recast::Sic) // Sic/Ready recast ID
             {
                 recastReduction = std::chrono::seconds(PMeritPoints->GetMeritValue(xi::Merit::SicRecast, this));
             }
-            else if (PAbility->getRecastId() == Recast::Strategems)
+            else if (PAbility->getRecastId() == xi::Recast::Stratagem)
             {
                 recastReduction += std::chrono::seconds(this->getMod(xi::Mod::STRATAGEM_RECAST));
             }
@@ -1867,7 +1918,7 @@ void CCharEntity::OnAbility(CAbilityState& state, action_t& action)
             action.recast = PAbility->getRecastTime() - recastReduction;
         }
 
-        if (PAbility->getID() == ABILITY_LIGHT_ARTS || PAbility->getID() == ABILITY_DARK_ARTS || PAbility->getRecastId() == Recast::Strategems)
+        if (PAbility->getID() == ABILITY_LIGHT_ARTS || PAbility->getID() == ABILITY_DARK_ARTS || PAbility->getRecastId() == xi::Recast::Stratagem)
         {
             if (this->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::TabulaRasa))
             {
@@ -1875,7 +1926,7 @@ void CCharEntity::OnAbility(CAbilityState& state, action_t& action)
                 baseChargeTime = 0s;
             }
         }
-        else if (PAbility->getRecastId() == Recast::BloodPactRage || PAbility->getRecastId() == Recast::BloodPactWard)
+        else if (PAbility->getRecastId() == xi::Recast::BloodPactRage || PAbility->getRecastId() == xi::Recast::BloodPactWard)
         {
             uint16 favorReduction          = 0;
             uint16 bloodPact_I_Reduction   = std::min<int16>(getMod(xi::Mod::BP_DELAY), 15);
@@ -1906,9 +1957,9 @@ void CCharEntity::OnAbility(CAbilityState& state, action_t& action)
         {
             // SP abilities don't consume recast when paralyzed
             const auto recastId = PAbility->getRecastId();
-            if (recastId != Recast::Special && recastId != Recast::Special2)
+            if (recastId != xi::Recast::Special && recastId != xi::Recast::Special2)
             {
-                const bool isBloodPact = recastId == Recast::BloodPactRage || recastId == Recast::BloodPactWard;
+                const bool isBloodPact = recastId == xi::Recast::BloodPactRage || recastId == xi::Recast::BloodPactWard;
                 charutils::ApplyAbilityRecast(this, PAbility, charge, baseChargeTime, isBloodPact ? bloodPactRecast : action.recast);
             }
 
@@ -2102,7 +2153,7 @@ void CCharEntity::OnAbility(CAbilityState& state, action_t& action)
     }
 }
 
-bool CCharEntity::IsMobOwner(CBattleEntity* PBattleTarget)
+auto CCharEntity::IsMobOwner(CBattleEntity* PBattleTarget) -> bool
 {
     TracyZoneScoped;
 
@@ -2112,7 +2163,7 @@ bool CCharEntity::IsMobOwner(CBattleEntity* PBattleTarget)
         return false;
     }
 
-    if (PBattleTarget->m_OwnerID.UniqueNo == 0 || PBattleTarget->m_OwnerID.UniqueNo == this->id || PBattleTarget->objtype == TYPE_PC)
+    if (PBattleTarget->m_OwnerID.UniqueNo == 0 || PBattleTarget->m_OwnerID.UniqueNo == this->id || dynamic_cast<const CCharEntity*>(PBattleTarget) != nullptr)
     {
         return true;
     }
@@ -2155,6 +2206,22 @@ void CCharEntity::OnDeathTimer()
     TracyZoneScoped;
 
     charutils::SetCharVar(this, "expLost", 0);
+
+    // A Monipulator has no home point to go to.
+    // TODO: Capture what retail does when the death menu times out.
+    if (m_PMonstrosity != nullptr)
+    {
+        PAI->QueueAction(
+            queueAction_t(
+                0ms,
+                false,
+                [](CBaseEntity* PEntity)
+                {
+                    monstrosity::HandleDeathMenu(static_cast<CCharEntity*>(PEntity), GP_CLI_COMMAND_ACTION_HOMEPOINTMENU::MonstrosityCancel);
+                }));
+        return;
+    }
+
     requestedWarp = WarpRequest::HomePoint; // zone entities will warp us on the next tick
 }
 
@@ -2230,7 +2297,7 @@ void CCharEntity::OnRaise()
             ratioReturned          = ((GetMLevel() <= 50) ? 0.50f : 0.90f) * static_cast<double>(1 - settings::get<uint8>("map.EXP_RETAIN"));
         }
 
-        addHP(((hpReturned < 1) ? 1 : hpReturned));
+        addHP(std::max<uint16>(hpReturned, 1));
         updatemask |= UPDATE_HP;
 
         loc.zone->PushPacket(this, CHAR_INRANGE_SELF, std::make_unique<GP_SERV_COMMAND_BATTLE2>(action));
@@ -2284,7 +2351,7 @@ auto CCharEntity::OnItemFinish(CItemState& state, action_t& action) -> bool
     PAI->TargetFind->findSingleTarget(PTarget, findFlags, PItem->getValidTarget());
 
     // Check if target is untargetable
-    if (PAI->TargetFind->m_targets.size() == 0)
+    if (PAI->TargetFind->m_targets.empty())
     {
         // TODO: interrupt action packet?
         return false;
@@ -2349,7 +2416,7 @@ auto CCharEntity::OnItemFinish(CItemState& state, action_t& action) -> bool
         if (PItem->getCurrentCharges() != 0)
         {
             // add recast timer to Recast List from any bag
-            this->PRecastContainer->Add(RECAST_ITEM, static_cast<Recast>(PItem->getSlotID() << 8 | PItem->getLocationID()), PItem->getReuseTime());
+            this->PRecastContainer->Add(xi::RecastType::Item, static_cast<xi::Recast>(PItem->getSlotID() << 8 | PItem->getLocationID()), PItem->getReuseTime());
         }
         return false;
     }
@@ -2378,12 +2445,12 @@ auto CCharEntity::applyTargetRestrictions(CBaseEntity* PResolved, uint16 validTa
     auto* PTarget = PAI->TargetFind->getValidTarget(dynamic_cast<CBattleEntity*>(PResolved), validTargetFlags);
     if (PTarget)
     {
-        if (PTarget->objtype == TYPE_PC && charutils::IsAidBlocked(this, static_cast<CCharEntity*>(PTarget)))
+        if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget); PChar && charutils::IsAidBlocked(this, PChar))
         {
             // Target is blocking assistance
             errMsg = std::make_unique<GP_SERV_COMMAND_SYSTEMMES>(0, 0, MsgStd::TargetIsCurrentlyBlocking);
             // Interaction was blocked
-            static_cast<CCharEntity*>(PTarget)->pushPacket<GP_SERV_COMMAND_SYSTEMMES>(0, 0, MsgStd::BlockedByBlockaid);
+            PChar->pushPacket<GP_SERV_COMMAND_SYSTEMMES>(0, 0, MsgStd::BlockedByBlockaid);
         }
         else if (IsMobOwner(PTarget))
         {
@@ -2432,6 +2499,11 @@ void CCharEntity::Die()
     }
 
     battleutils::RelinquishClaim(this);
+
+    if (auto* PWinner = dynamic_cast<CCharEntity*>(lastAttackerId_.resolve()))
+    {
+        monstrosity::HandleBelligerentDefeat(this, PWinner);
+    }
 
     if (this->PPet)
     {
@@ -2540,17 +2612,17 @@ void CCharEntity::SetDeathTime(timer::time_point timestamp)
     m_DeathTimestamp = timestamp;
 }
 
-timer::duration CCharEntity::GetTimeSinceDeath() const
+auto CCharEntity::GetTimeSinceDeath() const -> timer::duration
 {
     return m_DeathTimestamp > timer::time_point::min() ? timer::now() - m_DeathTimestamp : 0s;
 }
 
-timer::duration CCharEntity::GetTimeUntilDeathHomepoint() const
+auto CCharEntity::GetTimeUntilDeathHomepoint() const -> timer::duration
 {
     return 60min - GetTimeSinceDeath();
 }
 
-earth_time::time_point CCharEntity::GetTimeCreated()
+auto CCharEntity::GetTimeCreated() -> earth_time::time_point
 {
     TracyZoneScoped;
 
@@ -2564,7 +2636,7 @@ earth_time::time_point CCharEntity::GetTimeCreated()
     return earth_time::time_point::min();
 }
 
-uint8 CCharEntity::getHighestJobLevel()
+auto CCharEntity::getHighestJobLevel() -> uint8
 {
     uint8 maxJobLevel = 0;
 
@@ -2579,7 +2651,7 @@ uint8 CCharEntity::getHighestJobLevel()
     return maxJobLevel;
 }
 
-bool CCharEntity::hasMoghancement(uint16 moghancementID) const
+auto CCharEntity::hasMoghancement(uint16 moghancementID) const -> bool
 {
     return m_moghancementID == moghancementID;
 }
@@ -2592,19 +2664,19 @@ void CCharEntity::UpdateMoghancement()
     std::array<uint16, 8> elements = { 0 };
     for (auto containerID : { LOC_MOGSAFE, LOC_MOGSAFE2 })
     {
-        CItemContainer* PContainer = getStorage(containerID);
-        for (int slotID = 1; slotID <= PContainer->GetSize(); ++slotID)
-        {
-            CItem* PItem = PContainer->GetItem(slotID);
-            if (PItem != nullptr && PItem->isType(ITEM_FURNISHING))
+        auto* PContainer = getStorage(containerID);
+        PContainer->ForEachItem(
+            [&](CItem* PItem)
             {
-                CItemFurnishing* PFurniture = static_cast<CItemFurnishing*>(PItem);
-                if (PFurniture->isInstalled() && !PFurniture->getOn2ndFloor())
+                if (PItem->isType(ITEM_FURNISHING))
                 {
-                    elements[PFurniture->getElement() - 1] += PFurniture->getAura();
+                    auto* PFurniture = static_cast<CItemFurnishing*>(PItem);
+                    if (PFurniture->isInstalled() && !PFurniture->getOn2ndFloor())
+                    {
+                        elements[PFurniture->getElement() - 1] += PFurniture->getAura();
+                    }
                 }
-            }
-        }
+            });
     }
 
     // Determine the dominant aura
@@ -2633,26 +2705,26 @@ void CCharEntity::UpdateMoghancement()
     {
         for (auto containerID : { LOC_MOGSAFE, LOC_MOGSAFE2 })
         {
-            CItemContainer* PContainer = getStorage(containerID);
-            for (int slotID = 1; slotID <= PContainer->GetSize(); ++slotID)
-            {
-                CItem* PItem = PContainer->GetItem(slotID);
-                if (PItem != nullptr && PItem->isType(ITEM_FURNISHING))
+            auto* PContainer = getStorage(containerID);
+            PContainer->ForEachItem(
+                [&](CItem* PItem)
                 {
-                    CItemFurnishing* PFurniture = static_cast<CItemFurnishing*>(PItem);
-                    // Highest aura wins, ties broken by highest moghancement id.
-                    if (PFurniture->isInstalled() && !PFurniture->getOn2ndFloor() && PFurniture->getElement() == dominantElement)
+                    if (PItem->isType(ITEM_FURNISHING))
                     {
-                        const uint8  aura         = PFurniture->getAura();
-                        const uint16 moghancement = PFurniture->getMoghancement();
-                        if (aura > bestAura || (aura == bestAura && moghancement > newMoghancementID))
+                        auto* PFurniture = static_cast<CItemFurnishing*>(PItem);
+                        // Highest aura wins, ties broken by highest moghancement id.
+                        if (PFurniture->isInstalled() && !PFurniture->getOn2ndFloor() && PFurniture->getElement() == dominantElement)
                         {
-                            bestAura          = aura;
-                            newMoghancementID = moghancement;
+                            const uint8  aura         = PFurniture->getAura();
+                            const uint16 moghancement = PFurniture->getMoghancement();
+                            if (aura > bestAura || (aura == bestAura && moghancement > newMoghancementID))
+                            {
+                                bestAura          = aura;
+                                newMoghancementID = moghancement;
+                            }
                         }
                     }
-                }
-            }
+                });
         }
     }
 
@@ -2718,33 +2790,34 @@ void CCharEntity::changeMoghancement(uint16 moghancementID, bool isAdding)
         return;
     }
 
-    // Apply the Moghancement
+    // Apply moghancements
+    // Desynth/Crystal data: https://www.bluegartr.com/threads/135055-Extensive-Desynthesis-Rate-Research
     int16 multiplier = isAdding ? 1 : -1;
     switch (moghancementID)
     {
         case MOGHANCEMENT_FIRE:
-            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_FIRE, 5 * multiplier);
+            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_FIRE, 10 * multiplier);
             break;
         case MOGHANCEMENT_ICE:
-            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_ICE, 5 * multiplier);
+            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_ICE, 10 * multiplier);
             break;
         case MOGHANCEMENT_WIND:
-            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_WIND, 5 * multiplier);
+            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_WIND, 10 * multiplier);
             break;
         case MOGHANCEMENT_EARTH:
-            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_EARTH, 5 * multiplier);
+            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_EARTH, 10 * multiplier);
             break;
         case MOGHANCEMENT_LIGHTNING:
-            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_THUNDER, 5 * multiplier);
+            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_THUNDER, 10 * multiplier);
             break;
         case MOGHANCEMENT_WATER:
-            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_WATER, 5 * multiplier);
+            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_WATER, 10 * multiplier);
             break;
         case MOGHANCEMENT_LIGHT:
-            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_LIGHT, 5 * multiplier);
+            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_LIGHT, 10 * multiplier);
             break;
         case MOGHANCEMENT_DARK:
-            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_DARK, 5 * multiplier);
+            addModifier(xi::Mod::SYNTH_MATERIAL_LOSS_DARK, 10 * multiplier);
             break;
 
         case MOGHANCEMENT_FISHING:
@@ -2848,7 +2921,7 @@ void CCharEntity::changeMoghancement(uint16 moghancementID, bool isAdding)
             addModifier(xi::Mod::GARDENING_WILT_BONUS, 36 * multiplier);
             break;
         case MOGHANCEMENT_DESYNTHESIS:
-            addModifier(xi::Mod::SYNTH_SUCCESS_RATE_DESYNTHESIS, 2 * multiplier);
+            addModifier(xi::Mod::SYNTH_SUCCESS_RATE_DESYNTHESIS, 4 * multiplier);
             break;
         case MOGHANCEMENT_CONQUEST:
             addModifier(xi::Mod::CONQUEST_BONUS, 6 * multiplier);
@@ -2860,19 +2933,19 @@ void CCharEntity::changeMoghancement(uint16 moghancementID, bool isAdding)
             // TODO: Increases the chances of finding items when fishing
             break;
         case MOGHANCEMENT_SANDORIA_CONQUEST:
-            if (profile.nation == 0)
+            if (profile.nation == xi::Nation::Sandoria)
             {
                 addModifier(xi::Mod::CONQUEST_BONUS, 6 * multiplier);
             }
             break;
         case MOGHANCEMENT_BASTOK_CONQUEST:
-            if (profile.nation == 1)
+            if (profile.nation == xi::Nation::Bastok)
             {
                 addModifier(xi::Mod::CONQUEST_BONUS, 6 * multiplier);
             }
             break;
         case MOGHANCEMENT_WINDURST_CONQUEST:
-            if (profile.nation == 2)
+            if (profile.nation == xi::Nation::Windurst)
             {
                 addModifier(xi::Mod::CONQUEST_BONUS, 6 * multiplier);
             }
@@ -2932,7 +3005,7 @@ void CCharEntity::changeMoghancement(uint16 moghancementID, bool isAdding)
     }
 }
 
-bool CCharEntity::OnAttackError(CAttackState& state)
+auto CCharEntity::OnAttackError(CAttackState& state) -> bool
 {
     TracyZoneScoped;
 
@@ -2945,9 +3018,9 @@ bool CCharEntity::OnAttackError(CAttackState& state)
     return false;
 }
 
-bool CCharEntity::isInTriggerArea(uint32 triggerAreaID)
+auto CCharEntity::isInTriggerArea(uint32 triggerAreaID) -> bool
 {
-    return charTriggerAreaIDs.find(triggerAreaID) != charTriggerAreaIDs.end();
+    return charTriggerAreaIDs.contains(triggerAreaID);
 }
 
 void CCharEntity::onTriggerAreaEnter(uint32 triggerAreaID)
@@ -2970,7 +3043,7 @@ auto CCharEntity::isInEvent() const -> bool
     return currentEvent->eventId != -1;
 }
 
-bool CCharEntity::isNpcLocked()
+auto CCharEntity::isNpcLocked() const -> bool
 {
     return isInEvent() || inSequence;
 }
@@ -3079,7 +3152,7 @@ void CCharEntity::tryStartNextEvent()
 
     if (currentEvent->strings.empty())
     {
-        if (currentEvent->params.size() > 0 || currentEvent->textTable != -1)
+        if (!currentEvent->params.empty() || currentEvent->textTable != -1)
         {
             pushPacket<GP_SERV_COMMAND_EVENTNUM>(this, currentEvent);
         }
@@ -3127,14 +3200,27 @@ void CCharEntity::setLocked(bool locked)
     m_Locked = locked;
     if (locked)
     {
-        // Player and pet enmity are handled in mobcontroler.cpp, CheckLock() fucntion.
         // Mob casting interruption handled in magic_state.cpp, CMagicState::Update boolean.
         PAI->Disengage();
         if (PPet)
         {
             PPet->PAI->Disengage();
         }
-        battleutils::RelinquishClaim(this);
+
+        // Create a copy of the Notoriety Container and iterate over that.
+        // battleutils::ForceDeaggro eventually removes entries from that list which would be undefined behavior without a copy
+        CNotorietyContainer NotorietyCopy = *PNotorietyContainer;
+        for (auto PBattle : NotorietyCopy)
+        {
+            if (auto PMob = dynamic_cast<CMobEntity*>(PBattle); PMob)
+            {
+                battleutils::ForceDeaggro(PMob, this);
+                if (PPet)
+                {
+                    battleutils::ForceDeaggro(PMob, PPet);
+                }
+            }
+        }
     }
 }
 
@@ -3259,7 +3345,7 @@ void CCharEntity::clearCharVarsWithPrefix(const std::string& prefix)
     auto iter = charVarCache.begin();
     while (iter != charVarCache.end())
     {
-        if (iter->first.rfind(prefix, 0) == 0)
+        if (iter->first.starts_with(prefix))
         {
             iter->second = { 0, 0 };
         }
@@ -3269,7 +3355,7 @@ void CCharEntity::clearCharVarsWithPrefix(const std::string& prefix)
     db::preparedStmt("DELETE FROM char_vars WHERE charid = ? AND varname LIKE ?", this->id, fmt::format("{}%", prefix));
 }
 
-bool CCharEntity::startSynth(xi::SkillType synthSkill)
+auto CCharEntity::startSynth(xi::SkillType synthSkill) -> bool
 {
     if (PAI)
     {

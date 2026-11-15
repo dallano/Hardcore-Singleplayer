@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -48,8 +48,6 @@ auto subJobShare(const int32 value) -> int32
 {
     return static_cast<int32>(value / settings::get<float>("map.SJ_MP_DIVISOR"));
 }
-
-} // namespace
 
 /************************************************************************
  *                                                                        *
@@ -104,6 +102,8 @@ std::array<std::array<float, 3>, 8> MobHPScale = { {
     { 24, 4, 0 }, // F
     { 22, 3, 0 }, // G
 } };
+
+} // namespace
 
 namespace grade
 {

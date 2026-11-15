@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -22,12 +22,16 @@
 #pragma once
 
 #include "common/cbasetypes.h"
+#include "common/macros.h"
+#include "data_loader.h"
 
 class CPartyListPacket
 {
 public:
     CPartyListPacket(uint32 partyid, uint32 Total);
     ~CPartyListPacket() = default;
+
+    DISALLOW_COPY_AND_MOVE(CPartyListPacket);
 
     auto AddPlayer(const SearchEntity& player) -> bool;
 

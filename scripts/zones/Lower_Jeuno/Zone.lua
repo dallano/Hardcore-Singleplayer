@@ -25,6 +25,7 @@ zoneObject.onInitialize = function(zone)
     xi.xispal.onDragoonInitialize(zone)
     xi.xispal.onBardInitialize(zone)
     xi.xispal.onSamuraiInitialize(zone)
+    xi.rentalChocobo.initZone(zone)
 end
 
 zoneObject.onZoneIn = function(player, prevZone)

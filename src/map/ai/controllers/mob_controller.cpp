@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -33,7 +33,10 @@
 #include "data/enums/detects.h"
 #include "data/enums/mob_mod.h"
 #include "enmity_container.h"
+#include "entities/char_entity.h"
 #include "entities/mob_entity.h"
+#include "entities/pet_entity.h"
+#include "lua/luautils.h"
 #include "mob_spell_container.h"
 #include "mobskill.h"
 #include "party.h"
@@ -255,7 +258,7 @@ auto CMobController::MobSkill(const EntityId target, uint16 wsid, const Maybe<ti
 
 auto CMobController::Ability(const EntityId target, uint16 abilityid) -> bool
 {
-    if (PMob->PRecastContainer->HasRecast(RECAST_ABILITY, static_cast<Recast>(abilityid), 0s))
+    if (PMob->PRecastContainer->HasRecast(xi::RecastType::Ability, static_cast<xi::Recast>(abilityid), 0s))
     {
         return false;
     }
@@ -408,7 +411,7 @@ auto CMobController::TryCastSpell() -> bool
     const auto [maybeSpellOverride, maybeTargetOverride] = luautils::OnMobSpellChoose(PMob, PSpellTarget, chosenSpellId);
     if (maybeSpellOverride.has_value())
     {
-        chosenSpellId = maybeSpellOverride.value();
+        chosenSpellId = maybeSpellOverride;
     }
 
     if (!chosenSpellId.has_value())
@@ -422,7 +425,7 @@ auto CMobController::TryCastSpell() -> bool
         return false;
     }
 
-    if (PMob->PRecastContainer->Has(RECAST_MAGIC, static_cast<Recast>(chosenSpellId.value())))
+    if (PMob->PRecastContainer->Has(xi::RecastType::Magic, static_cast<xi::Recast>(chosenSpellId.value())))
     {
         return false; // Spell is on cooldown.
     }
@@ -473,7 +476,7 @@ auto CMobController::TryCastIdleBuff() -> bool
 
     const auto  spellId = maybeSpellOverride.value_or(maybeIdleBuff->spellId);
     auto* const PSpell  = spell::GetSpell(spellId);
-    if (!PSpell || PMob->PRecastContainer->Has(RECAST_MAGIC, static_cast<Recast>(spellId)) || !battleutils::CanAffordSpell(PMob, PSpell, PSpell->getFlag()))
+    if (!PSpell || PMob->PRecastContainer->Has(xi::RecastType::Magic, static_cast<xi::Recast>(spellId)) || !battleutils::CanAffordSpell(PMob, PSpell, PSpell->getFlag()))
     {
         return false;
     }
@@ -591,13 +594,21 @@ auto CMobController::CanAggroTarget(CBattleEntity* PTarget) const -> bool
                                 ((PMob->m_Type & xi::MobType::Notorious) == xi::MobType::Normal) &&
                                 PMob->getZone() >= xi::ZoneId::LufaiseMeadows &&
                                 PMob->getZone() <= xi::ZoneId::Sacrarium;
-    if (isCopFomorZone && PTarget->objtype == TYPE_PC && static_cast<CCharEntity*>(PTarget)->getCharVar("FOMOR_HATE") < 8)
+    if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget); isCopFomorZone && PChar && PChar->getCharVar("FOMOR_HATE") < 8)
     {
         return false;
     }
 
     // Worms underground can't aggro anything.
     if (((PMob->m_roamFlags & xi::RoamFlag::Worm) != xi::RoamFlag::None) && PMob->IsNameHidden())
+    {
+        return false;
+    }
+
+    // Players only: a monster ignores a Monipulator that preys on it.
+    if (PTarget->objtype == TYPE_PC &&
+        PMob->m_EcoSystem != xi::Ecosystem::Unclassified &&
+        battleutils::GetEcosystemStrongAgainst(PTarget->m_EcoSystem) == PMob->m_EcoSystem)
     {
         return false;
     }
@@ -853,10 +864,9 @@ void CMobController::TryLink()
         }
 
         // PCs only get bodyguarded by the avatar they own; non-PC targets always do.
-        if (PTarget->objtype == TYPE_PC)
+        if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget))
         {
-            auto* const PChar = dynamic_cast<CCharEntity*>(PTarget);
-            if (!PChar || !PChar->IsMobOwner(PMob))
+            if (!PChar->IsMobOwner(PMob))
             {
                 return;
             }
@@ -933,6 +943,12 @@ auto CMobController::CanDetectTarget(CBattleEntity* PTarget, const bool forceSig
     TracyZoneScoped;
 
     if (!PTarget || PTarget->isDead() || PTarget->isMounted())
+    {
+        return false;
+    }
+
+    // Gestation hides a Monipulator from everything, true detection included.
+    if (PTarget->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Gestation))
     {
         return false;
     }
@@ -1027,9 +1043,9 @@ auto CMobController::CheckLock(CBattleEntity* PTarget) const -> bool
     // Resolve the (potentially pet-owning) character whose Locked flag we care about.
     const auto* PChar = [&]() -> const CCharEntity*
     {
-        if (PTarget->objtype == TYPE_PC)
+        if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget))
         {
-            return dynamic_cast<CCharEntity*>(PTarget);
+            return PChar;
         }
 
         if (PTarget->objtype == TYPE_PET)
@@ -1046,7 +1062,7 @@ auto CMobController::CheckLock(CBattleEntity* PTarget) const -> bool
         return false;
     }
 
-    return !CanTrackByScent(PTarget);
+    return true;
 }
 
 auto CMobController::CheckDetection(CBattleEntity* PTarget) -> bool
@@ -1235,7 +1251,6 @@ void CMobController::Move()
     }
 
     const float currentDistance = distance(PMob->loc.p, PTarget->loc.p);
-    const bool  isFollowingPath = PMob->PAI->PathFind->IsFollowingPath();
 
     // Teleport type 1: jump in if out of melee range but within 30y and off cooldown.
     if (PMob->getMobMod(xi::MobMod::TeleportType) == 1 &&
@@ -1325,7 +1340,8 @@ void CMobController::Move()
     bool needNewPath   = false;
     bool isStuckRepath = false;
     bool targetMoved   = false;
-    if (isFollowingPath)
+    // Read after the in-range probe, which clears the path when its query fails.
+    if (PMob->PAI->PathFind->IsFollowingPath())
     {
         needNewPath = !isWithinDistance(PMob->PAI->PathFind->GetDestination(), PTarget->loc.p, kChaseRepathDrift);
     }
@@ -1389,9 +1405,9 @@ void CMobController::Move()
     }
 
     // Arrived: shuffle aside if another mob is stacked on us.
-    if (PTarget->objtype == TYPE_PC)
+    if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget))
     {
-        for (const auto& [_, PSpawnedMob] : static_cast<CCharEntity*>(PTarget)->SpawnMOBList)
+        for (const auto& [_, PSpawnedMob] : PChar->SpawnMOBList)
         {
             if (PSpawnedMob == PMob ||
                 PSpawnedMob->PAI->PathFind->IsFollowingPath() ||
@@ -1439,6 +1455,12 @@ auto CMobController::DoCombatTick(timer::time_point tick) -> Task<void>
 
     if (TryDeaggro())
     {
+        // losing interest cancels a cast in progress
+        if (PMob->PAI->IsCurrentState<CMagicState>())
+        {
+            PMob->PAI->InterruptStates();
+        }
+
         Disengage();
         co_return;
     }

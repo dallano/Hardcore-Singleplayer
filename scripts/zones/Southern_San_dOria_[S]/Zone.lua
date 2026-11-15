@@ -7,7 +7,7 @@ local ID = zones[xi.zone.SOUTHERN_SAN_DORIA_S]
 local zoneObject = {}
 
 zoneObject.onInitialize = function(zone)
-    xi.chocobo.initZone(zone)
+    xi.rentalChocobo.initZone(zone)
     xi.extravaganza.shadowEraHide(ID.npc.SHIXO)
     GetNPCByID(17105258):setStatus(xi.status.NORMAL) -- Temporary fix
 end

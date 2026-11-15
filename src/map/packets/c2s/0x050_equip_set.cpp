@@ -23,6 +23,8 @@
 
 #include "entities/char_entity.h"
 #include "lua/luautils.h"
+#include "monstrosity.h"
+#include "packets/c2s/validation.h"
 #include "utils/charutils.h"
 
 namespace
@@ -78,14 +80,26 @@ const auto validContainers = [](const CCharEntity* PChar) -> std::set<CONTAINER_
 auto GP_CLI_COMMAND_EQUIP_SET::validate(MapSession* PSession, const CCharEntity* PChar) const -> PacketValidationResult
 {
     return PacketValidator(PChar)
-        .blockedBy({ BlockedState::InEvent, BlockedState::AbnormalStatus })
+        .blockedBy({ BlockedState::InEvent, BlockedState::AbnormalStatus, BlockedState::Fishing })
         .oneOf<SLOTTYPE>(this->EquipKind)
         .oneOf("Category", static_cast<CONTAINER_ID>(this->Category), validContainers(PChar));
 }
 
 void GP_CLI_COMMAND_EQUIP_SET::process(MapSession* PSession, CCharEntity* PChar) const
 {
+    // Encumbrance locks the slot against unequipping too, which EquipItem allows for scripts.
+    if (PChar->m_EquipBlock & (1 << this->EquipKind))
+    {
+        return;
+    }
+
+    const auto* PBefore = PChar->getEquip(static_cast<SLOTTYPE>(this->EquipKind));
     charutils::EquipItem(PChar, this->PropertyItemIndex, this->EquipKind, this->Category);
+    if (PChar->getEquip(static_cast<SLOTTYPE>(this->EquipKind)) != PBefore)
+    {
+        monstrosity::HandleGladiatorGearChange(PChar);
+    }
+
     luautils::CheckForGearSet(PChar); // check for gear set on gear change
     PChar->UpdateHealth();
     PChar->retriggerLatents = true; // retrigger all latents later because our gear has changed

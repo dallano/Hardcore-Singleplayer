@@ -24,6 +24,7 @@
 #include "blue_spell.h"
 #include "entities/automaton_entity.h"
 #include "entities/char_entity.h"
+#include "packets/c2s/validation.h"
 #include "packets/s2c/0x061_clistatus.h"
 #include "packets/s2c/0x0ac_command_data.h"
 #include "recast_container.h"
@@ -31,6 +32,7 @@
 #include "utils/charutils.h"
 #include "utils/petutils.h"
 #include "utils/puppetutils.h"
+#include "zone.h"
 
 auto GP_CLI_COMMAND_EXTENDED_JOB::validate(MapSession* PSession, const CCharEntity* PChar) const -> PacketValidationResult
 {
@@ -107,12 +109,12 @@ void GP_CLI_COMMAND_EXTENDED_JOB::process(MapSession* PSession, CCharEntity* PCh
 
         if (spellToAdd == 0x00)
         {
-            for (uint8 i = 0; i < sizeof(bluData.Spells); i++)
+            for (size_t i = 0; i < sizeof(bluData.Spells); i++)
             {
                 if (bluData.Spells[i] > 0)
                 {
                     spellInQuestion = bluData.Spells[i];
-                    spellIndex      = i;
+                    spellIndex      = static_cast<int8>(i);
                     auto* spell     = static_cast<CBlueSpell*>(spell::GetSpell(
                         static_cast<SpellID>(spellInQuestion + 0x200))); // the spells in this packet are offsetted by 0x200 from their spell IDs.
 
@@ -145,12 +147,12 @@ void GP_CLI_COMMAND_EXTENDED_JOB::process(MapSession* PSession, CCharEntity* PCh
         else
         {
             // loop all 20 slots and find which index they are playing with
-            for (uint8 i = 0; i < sizeof(bluData.Spells); i++)
+            for (size_t i = 0; i < sizeof(bluData.Spells); i++)
             {
                 if (bluData.Spells[i] > 0)
                 {
                     spellInQuestion = bluData.Spells[i];
-                    spellIndex      = i;
+                    spellIndex      = static_cast<int8>(i);
                     break;
                 }
             }
@@ -198,7 +200,7 @@ void GP_CLI_COMMAND_EXTENDED_JOB::process(MapSession* PSession, CCharEntity* PCh
                 auto*      PSpell  = spell::GetSpell(spellId);
                 if (auto* PBlueSpell = dynamic_cast<CBlueSpell*>(PSpell))
                 {
-                    PChar->PRecastContainer->Add(RECAST_MAGIC, static_cast<Recast>(PBlueSpell->getID()), 60s);
+                    PChar->PRecastContainer->Add(xi::RecastType::Magic, static_cast<xi::Recast>(PBlueSpell->getID()), 60s);
                 }
             }
         }
@@ -210,12 +212,12 @@ void GP_CLI_COMMAND_EXTENDED_JOB::process(MapSession* PSession, CCharEntity* PCh
         if (pupData.ItemId == 0x00)
         {
             // remove all attachments specified
-            for (uint8 i = static_cast<uint8>(AutomatonSlot::Attachment1); i < sizeof(pupData.Slots); i++)
+            for (size_t i = static_cast<size_t>(AutomatonSlot::Attachment1); i < sizeof(pupData.Slots); i++)
             {
                 if (pupData.Slots[i] != 0)
                 {
                     // Minus 2 since the first two slots in packet are reserved for head and frame.
-                    puppetutils::setAttachment(PChar, i - 2, 0x00);
+                    puppetutils::setAttachment(PChar, static_cast<uint8>(i - 2), 0x00);
                 }
             }
         }
@@ -223,20 +225,20 @@ void GP_CLI_COMMAND_EXTENDED_JOB::process(MapSession* PSession, CCharEntity* PCh
         {
             if (pupData.Slots[static_cast<uint8_t>(AutomatonSlot::Head)] != 0)
             {
-                puppetutils::setHead(PChar, static_cast<AutomatonHead>(pupData.Slots[static_cast<uint8_t>(AutomatonSlot::Head)]));
+                puppetutils::setHead(PChar, static_cast<xi::AutomatonHead>(pupData.Slots[static_cast<uint8_t>(AutomatonSlot::Head)]));
             }
             else if (pupData.Slots[static_cast<uint8_t>(AutomatonSlot::Frame)] != 0)
             {
-                puppetutils::setFrame(PChar, static_cast<AutomatonFrame>(pupData.Slots[static_cast<uint8_t>(AutomatonSlot::Frame)]));
+                puppetutils::setFrame(PChar, static_cast<xi::AutomatonFrame>(pupData.Slots[static_cast<uint8_t>(AutomatonSlot::Frame)]));
             }
             else
             {
-                for (uint8 i = static_cast<uint8>(AutomatonSlot::Attachment1); i < sizeof(pupData.Slots); i++)
+                for (size_t i = static_cast<size_t>(AutomatonSlot::Attachment1); i < sizeof(pupData.Slots); i++)
                 {
                     if (pupData.Slots[i] != 0)
                     {
                         // Minus 2 since the first two slots in packet are reserved for head and frame.
-                        puppetutils::setAttachment(PChar, i - 2, pupData.Slots[i]);
+                        puppetutils::setAttachment(PChar, static_cast<uint8>(i - 2), pupData.Slots[i]);
                     }
                 }
             }

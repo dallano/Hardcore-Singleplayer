@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -141,7 +141,7 @@ void CTargetFind::findWithinArea(CBattleEntity* PTarget, AOE_RADIUS radiusType, 
     if (isPlayer)
     {
         // handle this as a player
-        if (m_PMasterTarget->objtype == TYPE_PC)
+        if (dynamic_cast<const CCharEntity*>(m_PMasterTarget) != nullptr)
         {
             // players will never need to add whole alliance
             m_findType = FIND_TYPE::PLAYER_PLAYER;
@@ -190,7 +190,7 @@ void CTargetFind::findWithinArea(CBattleEntity* PTarget, AOE_RADIUS radiusType, 
                 m_PMasterTarget = findMaster(m_PBattleEntity->GetBattleTarget());
             }
         }
-        else if (m_PMasterTarget->objtype == TYPE_PC || m_PBattleEntity->allegiance == xi::Allegiance::Player || m_PMasterTarget->allegiance == xi::Allegiance::Player)
+        else if (dynamic_cast<const CCharEntity*>(m_PMasterTarget) != nullptr || m_PBattleEntity->allegiance == xi::Allegiance::Player || m_PMasterTarget->allegiance == xi::Allegiance::Player)
         {
             m_findType = FIND_TYPE::MONSTER_PLAYER;
         }
@@ -343,9 +343,9 @@ void CTargetFind::addAllInAlliance(CBattleEntity* PTarget, bool withPet)
 void CTargetFind::addAllInParty(CBattleEntity* PTarget, bool withPet)
 {
     // clang-format off
-    if (PTarget->objtype == TYPE_PC)
+    if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget))
     {
-        static_cast<CCharEntity*>(PTarget)->ForPartyWithTrusts([this, withPet](CBattleEntity* PMember)
+        PChar->ForPartyWithTrusts([this, withPet](CBattleEntity* PMember)
         {
             if (!PMember->inMogHouse())
             {
@@ -386,9 +386,8 @@ void CTargetFind::addAllInRange(CBattleEntity* PTarget, float radius, xi::Allegi
 
     if (PTarget && allegiance == xi::Allegiance::Player)
     {
-        if (PTarget->objtype == TYPE_PC)
+        if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget))
         {
-            CCharEntity* PChar = static_cast<CCharEntity*>(PTarget);
             for (const auto* spawnList : { &PChar->SpawnPCList, &PChar->SpawnPETList })
             {
                 FOR_EACH_PAIR_CAST_SECOND(CBattleEntity*, PBattleEntity, *spawnList)
@@ -432,7 +431,7 @@ void CTargetFind::addEntity(CBattleEntity* PTarget, bool withPet)
     }
 }
 
-CBattleEntity* CTargetFind::findMaster(CBattleEntity* PTarget)
+auto CTargetFind::findMaster(CBattleEntity* PTarget) -> CBattleEntity*
 {
     if (PTarget->PMaster != nullptr)
     {
@@ -441,9 +440,9 @@ CBattleEntity* CTargetFind::findMaster(CBattleEntity* PTarget)
     return PTarget;
 }
 
-bool CTargetFind::isMobOwner(CBattleEntity* PTarget)
+auto CTargetFind::isMobOwner(CBattleEntity* PTarget) -> bool
 {
-    if (findMaster(m_PBattleEntity)->objtype != TYPE_PC || PTarget->objtype == TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(findMaster(m_PBattleEntity)) == nullptr || dynamic_cast<const CCharEntity*>(PTarget) != nullptr)
     {
         // always true for mobs, npcs, pets
         return true;
@@ -480,7 +479,7 @@ bool CTargetFind::isMobOwner(CBattleEntity* PTarget)
 /*
 validEntity will check if the given entity can be targeted in the AoE.
 */
-bool CTargetFind::validEntity(CBattleEntity* PTarget)
+auto CTargetFind::validEntity(CBattleEntity* PTarget) -> bool
 {
     // Assume entity is valid only need to check target not null
     if (PTarget == nullptr)
@@ -490,7 +489,7 @@ bool CTargetFind::validEntity(CBattleEntity* PTarget)
 
     // Check if entity is already in list
     // TODO: Does it make sense to use a hashmap here instead?
-    if (std::find(m_targets.begin(), m_targets.end(), PTarget) != m_targets.end())
+    if (std::ranges::contains(m_targets, PTarget))
     {
         return false;
     }
@@ -595,7 +594,7 @@ bool CTargetFind::validEntity(CBattleEntity* PTarget)
             }
             else if (m_findType == FIND_TYPE::PLAYER_MONSTER)
             {
-                if (PTarget->PMaster->objtype == TYPE_PC)
+                if (dynamic_cast<const CCharEntity*>(PTarget->PMaster) != nullptr)
                 {
                     return false;
                 }
@@ -629,27 +628,27 @@ bool CTargetFind::validEntity(CBattleEntity* PTarget)
     return false;
 }
 
-bool CTargetFind::checkIsPlayer(CBattleEntity* PTarget)
+auto CTargetFind::checkIsPlayer(CBattleEntity* PTarget) -> bool
 {
     if (PTarget == nullptr)
     {
         return false;
     }
-    if (PTarget->objtype == TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(PTarget) != nullptr)
     {
         return true;
     }
 
     // check if i'm owned by a pc
-    return PTarget->PMaster != nullptr && PTarget->PMaster->objtype == TYPE_PC;
+    return PTarget->PMaster != nullptr && dynamic_cast<const CCharEntity*>(PTarget->PMaster) != nullptr;
 }
 
-bool CTargetFind::isWithinArea(position_t* pos)
+auto CTargetFind::isWithinArea(position_t* pos) -> bool
 {
     return distance(*m_PRadiusAround, *pos) <= m_radius;
 }
 
-bool CTargetFind::isWithinCone(position_t* pos)
+auto CTargetFind::isWithinCone(position_t* pos) -> bool
 {
     position_t PPoint;
 
@@ -683,7 +682,7 @@ bool CTargetFind::isWithinCone(position_t* pos)
     return true;
 }
 
-bool CTargetFind::isWithinRange(position_t* pos, float range)
+auto CTargetFind::isWithinRange(position_t* pos, float range) -> bool
 {
     return distance(m_PBattleEntity->loc.p, *pos) <= range;
 }

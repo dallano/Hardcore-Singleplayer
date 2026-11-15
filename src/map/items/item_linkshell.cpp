@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -24,20 +24,19 @@
 #include "common/utils.h"
 #include "exdata/linkshell.h"
 
+#include <bit>
+
 CItemLinkshell::CItemLinkshell(const uint16 id)
 : CItem(id)
 {
     setType(ITEM_LINKSHELL);
 }
 
-CItemLinkshell::CItemLinkshell(const CItemLinkshell& other)
-: CItem(other)
-{
-}
+CItemLinkshell::CItemLinkshell(const CItemLinkshell& other) = default;
 
 CItemLinkshell::~CItemLinkshell() = default;
 
-uint32 CItemLinkshell::GetLSID()
+auto CItemLinkshell::GetLSID() -> uint32
 {
     return this->exdata<Exdata::Linkshell>().GroupId;
 }
@@ -47,7 +46,7 @@ void CItemLinkshell::SetLSID(const uint32 lsid)
     this->exdata<Exdata::Linkshell>().GroupId = lsid;
 }
 
-LSTYPE CItemLinkshell::GetLSType()
+auto CItemLinkshell::GetLSType() -> LSTYPE
 {
     return static_cast<LSTYPE>(this->exdata<Exdata::Linkshell>().Flag);
 }
@@ -57,19 +56,17 @@ auto CItemLinkshell::GetLSColor() -> Exdata::lscolor_t
     return this->exdata<Exdata::Linkshell>().Color;
 }
 
-uint16 CItemLinkshell::GetLSRawColor()
+auto CItemLinkshell::GetLSRawColor() -> uint16
 {
-    uint16 raw = 0;
-    std::memcpy(&raw, &this->exdata<Exdata::Linkshell>().Color, sizeof(raw));
-    return raw;
+    return std::bit_cast<uint16>(this->exdata<Exdata::Linkshell>().Color);
 }
 
 void CItemLinkshell::SetLSColor(const uint16 color)
 {
-    std::memcpy(&this->exdata<Exdata::Linkshell>().Color, &color, sizeof(color));
+    this->exdata<Exdata::Linkshell>().Color = std::bit_cast<Exdata::lscolor_t>(color);
 }
 
-auto CItemLinkshell::getSignature() const -> const std::string
+auto CItemLinkshell::getSignature() const -> std::string
 {
     auto& name                           = this->exdata<Exdata::Linkshell>().Name;
     char  decoded[LinkshellStringLength] = {};

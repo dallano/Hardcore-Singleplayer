@@ -19,7 +19,7 @@ spellObject.onMagicCastingCheck = function(caster, target, spell)
     return 0
 end
 
-spellObject.onSpellCast = function(caster, target, spell)
+spellObject.onSpellCast = function(caster, target, spell, action)
     local params      = xi.spells.blue.getDefaultParams(caster)
     params.ecosystem   = xi.ecosystem.LIZARD
     params.attackType  = xi.attackType.MAGICAL
@@ -33,7 +33,7 @@ spellObject.onSpellCast = function(caster, target, spell)
     params.mnd_wsc     = 0.3
 
     -- Handle damage.
-    local damage = xi.spells.blue.useMagicalSpell(caster, target, spell, params)
+    local damage = xi.spells.blue.useMagicalSpell(caster, target, spell, params, action)
     if caster:isBehind(target) then
         damage = math.floor(damage * 1.25)
     end

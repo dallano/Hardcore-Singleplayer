@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -29,6 +29,7 @@
 
 #include "entities/battle_entity.h"
 #include "ipc_client.h"
+#include "map_session.h"
 #include "party.h"
 #include "treasure_pool.h"
 #include "utils/charutils.h"
@@ -107,7 +108,7 @@ void CAlliance::dissolveAlliance(bool playerInitiated)
                          port);
 
         // Remove all parties. The `delParty` call removes a party from `partyList`.
-        while (partyList.size() > 0)
+        while (!partyList.empty())
         {
             CParty* party = partyList.at(0);
             this->delParty(party);
@@ -124,7 +125,7 @@ void CAlliance::dissolveAlliance(bool playerInitiated)
     }
 }
 
-bool CAlliance::hasOnlyOneParty() const
+auto CAlliance::hasOnlyOneParty() const -> bool
 {
     if (partyList.size() != 1)
     {
@@ -135,7 +136,7 @@ bool CAlliance::hasOnlyOneParty() const
     return loadPartyCount() == 1;
 }
 
-bool CAlliance::isFull() const
+auto CAlliance::isFull() const -> bool
 {
     if (partyList.size() == 3)
     {
@@ -146,9 +147,9 @@ bool CAlliance::isFull() const
     return loadPartyCount() == 3;
 }
 
-uint32 CAlliance::loadPartyCount() const
+auto CAlliance::loadPartyCount() const -> uint32
 {
-    const auto rset = db::preparedStmt("SELECT * FROM accounts_parties WHERE allianceid = ? GROUP BY partyid", m_AllianceID, PARTY_SECOND | PARTY_THIRD);
+    const auto rset = db::preparedStmt("SELECT * FROM accounts_parties WHERE allianceid = ? GROUP BY partyid", m_AllianceID);
     if (rset)
     {
         return rset->rowsCount();
@@ -212,13 +213,13 @@ void CAlliance::delParty(CParty* party)
     }
 
     // Don't delete parties when there's no party in the alliance
-    if (!party->m_PAlliance || party->m_PAlliance->partyList.size() == 0)
+    if (!party->m_PAlliance || party->m_PAlliance->partyList.empty())
     {
         return;
     }
 
     // Delete the party from the alliance list
-    auto partyToDelete = std::find(party->m_PAlliance->partyList.begin(), party->m_PAlliance->partyList.end(), party);
+    auto partyToDelete = std::ranges::find(party->m_PAlliance->partyList, party);
 
     if (partyToDelete != party->m_PAlliance->partyList.end())
     {
@@ -262,7 +263,7 @@ void CAlliance::addParty(CParty* party)
         return;
     }
 
-    if (std::find(partyList.begin(), partyList.end(), party) != partyList.end())
+    if (std::ranges::contains(partyList, party))
     {
         ShowWarning("CAlliance::addParty - party is already in the alliance list!");
         return;
@@ -358,12 +359,12 @@ void CAlliance::pushParty(CParty* PParty, uint8 number)
 
     for (std::size_t i = 0; i < PParty->members.size(); ++i)
     {
-        PParty->ReloadTreasurePool((CCharEntity*)PParty->members.at(i));
-        charutils::SaveCharStats((CCharEntity*)PParty->members.at(i));
+        PParty->ReloadTreasurePool(static_cast<CCharEntity*>(PParty->members.at(i)));
+        charutils::SaveCharStats(static_cast<CCharEntity*>(PParty->members.at(i)));
     }
 }
 
-CParty* CAlliance::getMainParty()
+auto CAlliance::getMainParty() -> CParty*
 {
     return aLeader;
 }

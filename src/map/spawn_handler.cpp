@@ -21,6 +21,7 @@
 
 #include "spawn_handler.h"
 
+#include "ai/ai_container.h"
 #include "common/timer.h"
 #include "common/vana_time.h"
 #include "data/enums/weather.h"
@@ -177,7 +178,7 @@ auto SpawnHandler::getRemainingRespawnTime(CMobEntity* PMob) const -> Maybe<time
         if (auto it = pendingSlotRespawns_.find(slot); it != pendingSlotRespawns_.end())
         {
             const auto remaining = it->second.respawnAt - now;
-            return remaining > timer::duration::zero() ? remaining : timer::duration::zero();
+            return std::max(remaining, timer::duration::zero());
         }
     }
     else
@@ -185,7 +186,7 @@ auto SpawnHandler::getRemainingRespawnTime(CMobEntity* PMob) const -> Maybe<time
         if (auto it = pendingRespawns_.find(respawnKeyOf(PMob)); it != pendingRespawns_.end())
         {
             const auto remaining = it->second.respawnAt - now;
-            return remaining > timer::duration::zero() ? remaining : timer::duration::zero();
+            return std::max(remaining, timer::duration::zero());
         }
     }
 
@@ -223,7 +224,7 @@ void SpawnHandler::Tick(const timer::time_point now)
                 return true;
             }
 
-            if (!canSpawnNow(PMob) || luautils::OnMobSpawnCheck(PMob) != 0)
+            if (PMob->PAI->IsSpawned() || !canSpawnNow(PMob) || luautils::OnMobSpawnCheck(PMob) != 0)
             {
                 return false;
             }

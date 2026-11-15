@@ -204,6 +204,25 @@ xi.pets.avatar.calculateAvatarWeaponDamage = function(pet)
     pet:setDamage(weaponDamage, xi.slot.RANGED)
 end
 
+-- NOTE: Called from petutils.cpp
+-- Acts as a hook for functions.
+-- Runs everytime a pet's stats are rebuilt/recalculated.
+---@param master CBaseEntity
+---@param pet CBaseEntity
+xi.pets.avatar.onPetStatCalculate = function(master, pet)
+    xi.job_utils.summoner.applyPerpetuationCost(master, pet)
+    xi.pets.avatar.calculateAvatarWeaponDamage(pet)
+    pet:setMobMod(xi.mobMod.DAMAGE_OFFSET, 2)
+    pet:setMobMod(xi.mobMod.RANGED_DAMAGE_OFFSET, 2)
+    pet:setMod(xi.mod.DMGPHYS, -5000) -- -50%
+
+    if pet:getPetID() == xi.petId.DIABOLOS then
+        pet:setMod(xi.mod.DEFP, 30)
+    elseif pet:getPetID() == xi.petId.FENRIR then
+        pet:setMod(xi.mod.ATTP, 30)
+    end
+end
+
 xi.pets.avatar.onMobSpawn = function(pet)
     local master = pet:getMaster()
     if not master then
@@ -213,9 +232,6 @@ xi.pets.avatar.onMobSpawn = function(pet)
     if master:getObjType() ~= xi.objType.PC then
         return
     end
-
-    -- Set up avatar's base damage.
-    xi.pets.avatar.calculateAvatarWeaponDamage(pet)
 
     local petType = pet:getPetID()
 

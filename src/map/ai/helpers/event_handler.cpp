@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -51,7 +51,7 @@ void CAIEventHandler::removeListener(const std::string& identifier)
     removeFromAllListeners(identifier);
 }
 
-bool CAIEventHandler::hasListener(const std::string& eventName) const
+auto CAIEventHandler::hasListener(const std::string& eventName) const -> bool
 {
     const auto& listeners = eventListeners_.find(eventName);
     return listeners != eventListeners_.end() && !listeners->second.empty();
@@ -69,10 +69,6 @@ void CAIEventHandler::removeFromAllListeners(const std::string& identifier)
 
     for (auto& [_, listeners] : eventListeners_)
     {
-        // Partition the vector so that all elements that match the identifier are at the end
-        auto it = std::remove_if(listeners.begin(), listeners.end(), isSameIdentifier);
-
-        // Erase the partitioned elements
-        listeners.erase(it, listeners.end());
+        std::erase_if(listeners, isSameIdentifier);
     }
 }

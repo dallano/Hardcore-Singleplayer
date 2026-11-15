@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -28,11 +28,14 @@
 #include "ai/states/mobskill_state.h"
 #include "common/tracy.h"
 #include "common/utils.h"
+#include "data/enums/automaton_frame.h"
+#include "data/enums/automaton_head.h"
 #include "enmity_container.h"
-#include "enums/automaton.h"
+#include "lua/luautils.h"
 #include "recast_container.h"
 #include "status_effect_container.h"
 #include "utils/battleutils.h"
+#include "utils/charutils.h"
 #include "utils/mobutils.h"
 #include "utils/puppetutils.h"
 
@@ -49,31 +52,24 @@ CAutomatonEntity::~CAutomatonEntity()
     TracyZoneScoped;
 }
 
-auto CAutomatonEntity::frame() const -> AutomatonFrame
+auto CAutomatonEntity::frame() const -> xi::AutomatonFrame
 {
     return equip_.frame;
 }
 
-auto CAutomatonEntity::head() const -> AutomatonHead
+auto CAutomatonEntity::head() const -> xi::AutomatonHead
 {
     return equip_.head;
 }
 
-uint8 CAutomatonEntity::attachment(const uint8 slotid) const
+auto CAutomatonEntity::attachment(const uint8 slotid) const -> uint8
 {
     return equip_.attachments[slotid];
 }
 
 auto CAutomatonEntity::hasAttachment(const uint8 attachment) const -> bool
 {
-    for (auto&& attachmentid : equip_.attachments)
-    {
-        if (attachmentid == attachment)
-        {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::contains(equip_.attachments, attachment);
 }
 
 void CAutomatonEntity::setEquip(const AutomatonEquip& equip)
@@ -147,9 +143,9 @@ void CAutomatonEntity::PostTick()
     CPetEntity::PostTick();
     if (pre_mask && status != xi::Status::Disappear)
     {
-        if (PMaster && PMaster->objtype == TYPE_PC)
+        if (auto* PChar = dynamic_cast<CCharEntity*>(PMaster))
         {
-            charutils::SendExtendedJobPackets(static_cast<CCharEntity*>(PMaster));
+            charutils::SendExtendedJobPackets(PChar);
         }
     }
 }
@@ -163,7 +159,7 @@ void CAutomatonEntity::Die()
     CPetEntity::Die();
 }
 
-bool CAutomatonEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags)
+auto CAutomatonEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags) -> bool
 {
     if (targetFlags & TARGET_PLAYER && this == PInitiator)
     {
@@ -179,7 +175,7 @@ void CAutomatonEntity::OnCastFinished(CMagicState& state, action_t& action)
     auto* PSpell  = state.GetSpell();
     auto* PTarget = state.target().resolve<CBattleEntity>();
 
-    PRecastContainer->Add(RECAST_MAGIC, static_cast<Recast>(PSpell->getID()), action.recast);
+    PRecastContainer->Add(xi::RecastType::Magic, static_cast<xi::Recast>(PSpell->getID()), action.recast);
 
     if (PSpell->tookEffect())
     {
@@ -189,7 +185,7 @@ void CAutomatonEntity::OnCastFinished(CMagicState& state, action_t& action)
         {
             auto* PMob    = static_cast<CMobEntity*>(PTarget);
             auto* PMaster = dynamic_cast<CBattleEntity*>(this->PMaster);
-            if (PMaster && PMaster->objtype == TYPE_PC)
+            if (PMaster && dynamic_cast<const CCharEntity*>(PMaster) != nullptr)
             {
                 PMob->PEnmityContainer->AddBaseEnmity(PMaster);
             }
@@ -208,7 +204,7 @@ void CAutomatonEntity::OnMobSkillFinished(CMobSkillState& state, action_t& actio
     {
         auto* PMob    = static_cast<CMobEntity*>(PTarget);
         auto* PMaster = dynamic_cast<CBattleEntity*>(this->PMaster);
-        if (PMaster && PMaster->objtype == TYPE_PC)
+        if (PMaster && dynamic_cast<const CCharEntity*>(PMaster) != nullptr)
         {
             PMob->PEnmityContainer->AddBaseEnmity(PMaster);
         }
@@ -227,7 +223,7 @@ void CAutomatonEntity::OnMobSkillFinished(CMobSkillState& state, action_t& actio
         {
             if (skillId == PSkill->getID())
             {
-                const auto skillType = frame() == AutomatonFrame::Sharpshot ? xi::SkillType::AutomatonRanged : xi::SkillType::AutomatonMelee;
+                const auto skillType = frame() == xi::AutomatonFrame::Sharpshot ? xi::SkillType::AutomatonRanged : xi::SkillType::AutomatonMelee;
                 puppetutils::TrySkillUP(this, skillType, PTarget->GetMLevel());
                 break;
             }

@@ -18,7 +18,7 @@ spellObject.onMagicCastingCheck = function(caster, target, spell)
     return 0
 end
 
-spellObject.onSpellCast = function(caster, target, spell)
+spellObject.onSpellCast = function(caster, target, spell, action)
     local params       = xi.spells.blue.getDefaultParams(caster)
     params.ecosystem   = xi.ecosystem.AQUAN
     params.attackType  = xi.attackType.MAGICAL
@@ -53,7 +53,7 @@ spellObject.onSpellCast = function(caster, target, spell)
         target:dispelStatusEffect()
     end
 
-    return xi.spells.blue.useMagicalSpell(caster, target, spell, params)
+    return xi.spells.blue.useMagicalSpell(caster, target, spell, params, action)
 end
 
 return spellObject

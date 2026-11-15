@@ -110,7 +110,8 @@ xi.settings.map =
     -- Player movement speed limit
     SPEED_LIMIT = 80,
 
-    -- Mount speed, expressed as player speed. Can surpass speed limit.
+    -- The /mount and rental chocobo speed, excluding silks.
+    -- Raised chocobo speed is built as a percentage of this.
     MOUNT_SPEED = 80,
 
     -- Player animation speed divisor
@@ -280,6 +281,7 @@ xi.settings.map =
     AUDIT_PLAYER_BAZAAR = false,
     AUDIT_PLAYER_DBOX   = false,
     AUDIT_PLAYER_VENDOR = false,
+    AUDIT_PLAYER_CRAFT  = false,
 
     -- Maximum number of in-flight items (slots) allowed in a player's delivery box for PC-to-PC transfers.
     DELIVERY_BOX_MAX_INFLIGHT = 128,

@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -19,6 +19,7 @@
 ===========================================================================
 */
 
+#include <algorithm>
 #include <cstring>
 
 #include "battlefield.h"
@@ -88,7 +89,7 @@ void CBattlefieldHandler::HandleBattlefields(timer::time_point tick)
     }
 }
 
-uint8 CBattlefieldHandler::LoadBattlefield(CCharEntity* PChar, const BattlefieldRegistration& registration)
+auto CBattlefieldHandler::LoadBattlefield(CCharEntity* PChar, const BattlefieldRegistration& registration) -> uint8
 {
     TracyZoneScoped;
 
@@ -127,7 +128,7 @@ uint8 CBattlefieldHandler::LoadBattlefield(CCharEntity* PChar, const Battlefield
     const auto name            = rset->get<std::string>("name");
     const auto recordholder    = rset->get<std::string>("fastestName");
     const auto recordtime      = std::chrono::seconds(rset->get<uint32>("fastestTime"));
-    const auto recordPartySize = rset->get<size_t>("fastestPartySize");
+    const auto recordPartySize = rset->get<uint8>("fastestPartySize");
 
     battlefield->SetName(name);
     battlefield->SetRecord(recordholder, recordtime, recordPartySize);
@@ -155,61 +156,52 @@ uint8 CBattlefieldHandler::LoadBattlefield(CCharEntity* PChar, const Battlefield
     return BATTLEFIELD_RETURN_CODE_CUTSCENE;
 }
 
-CBattlefield* CBattlefieldHandler::GetBattlefield(CBaseEntity* PEntity, bool checkRegistered)
+auto CBattlefieldHandler::GetBattlefield(CBaseEntity* PEntity, bool checkRegistered) -> CBattlefield*
 {
     auto* entity = dynamic_cast<CBattleEntity*>(PEntity);
 
-    if (checkRegistered && entity && entity->objtype == TYPE_PC)
+    if (auto* PChar = dynamic_cast<CCharEntity*>(entity); checkRegistered && PChar)
     {
-        auto* PChar = static_cast<CCharEntity*>(entity);
-        for (auto& [area, battlefield] : m_Battlefields)
-        {
-            if (battlefield->IsRegistered(PChar) && battlefield->HasClearance(PChar))
-            {
-                return battlefield.get();
-            }
-        }
-        return nullptr;
+        const auto it = std::ranges::find_if(m_Battlefields,
+                                             [&](const auto& entry)
+                                             {
+                                                 return entry.second->IsRegistered(PChar) && entry.second->HasClearance(PChar);
+                                             });
+        return it != m_Battlefields.end() ? it->second.get() : nullptr;
     }
 
-    for (auto& [area, battlefield] : m_Battlefields)
-    {
-        if (battlefield->GetEntity(entity))
-        {
-            return battlefield.get();
-        }
-    }
-    return nullptr;
+    const auto it = std::ranges::find_if(m_Battlefields,
+                                         [&](const auto& entry)
+                                         {
+                                             return entry.second->GetEntity(entity);
+                                         });
+    return it != m_Battlefields.end() ? it->second.get() : nullptr;
 }
 
-CBattlefield* CBattlefieldHandler::GetBattlefieldByArea(uint8 area) const
+auto CBattlefieldHandler::GetBattlefieldByArea(uint8 area) const -> CBattlefield*
 {
     const auto it = m_Battlefields.find(area);
     return it != m_Battlefields.end() ? it->second.get() : nullptr;
 }
 
-CBattlefield* CBattlefieldHandler::GetBattlefieldByInitiator(uint32 charID)
+auto CBattlefieldHandler::GetBattlefieldByInitiator(uint32 charID) -> CBattlefield*
 {
-    for (auto& [area, battlefield] : m_Battlefields)
-    {
-        if (battlefield->GetInitiator().id == charID)
-        {
-            return battlefield.get();
-        }
-    }
-    return nullptr;
+    const auto it = std::ranges::find_if(m_Battlefields,
+                                         [&](const auto& entry)
+                                         {
+                                             return entry.second->GetInitiator().id == charID;
+                                         });
+    return it != m_Battlefields.end() ? it->second.get() : nullptr;
 }
 
-CBattlefield* CBattlefieldHandler::GetRegisteredBattlefield(CCharEntity* PChar)
+auto CBattlefieldHandler::GetRegisteredBattlefield(CCharEntity* PChar) -> CBattlefield*
 {
-    for (auto& [area, battlefield] : m_Battlefields)
-    {
-        if (battlefield->IsRegistered(PChar))
-        {
-            return battlefield.get();
-        }
-    }
-    return nullptr;
+    const auto it = std::ranges::find_if(m_Battlefields,
+                                         [&](const auto& entry)
+                                         {
+                                             return entry.second->IsRegistered(PChar);
+                                         });
+    return it != m_Battlefields.end() ? it->second.get() : nullptr;
 }
 
 // A registration the clearance effect does not name is left over from an earlier party
@@ -224,7 +216,7 @@ void CBattlefieldHandler::RemoveOtherRegistrations(CCharEntity* PChar, const CBa
     }
 }
 
-uint8 CBattlefieldHandler::RegisterBattlefield(CCharEntity* PChar, const BattlefieldRegistration& registration)
+auto CBattlefieldHandler::RegisterBattlefield(CCharEntity* PChar, const BattlefieldRegistration& registration) -> uint8
 {
     if (PChar->PBattlefield)
     {
@@ -303,25 +295,22 @@ uint8 CBattlefieldHandler::RegisterBattlefield(CCharEntity* PChar, const Battlef
     return LoadBattlefield(PChar, registration);
 }
 
-bool CBattlefieldHandler::RemoveFromBattlefield(CBaseEntity* PEntity, CBattlefield* PBattlefield, uint8 leavecode)
+auto CBattlefieldHandler::RemoveFromBattlefield(CBaseEntity* PEntity, CBattlefield* PBattlefield, uint8 leavecode) -> bool
 {
     PBattlefield = PBattlefield ? PBattlefield : GetBattlefield(PEntity);
     return PBattlefield ? PBattlefield->RemoveEntity(PEntity, leavecode) : false;
 }
 
-bool CBattlefieldHandler::IsRegistered(CCharEntity* PChar)
+auto CBattlefieldHandler::IsRegistered(CCharEntity* PChar) -> bool
 {
-    for (const auto& [area, battlefield] : m_Battlefields)
-    {
-        if (battlefield->IsRegistered(PChar))
-        {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::any_of(m_Battlefields,
+                               [&](const auto& entry)
+                               {
+                                   return entry.second->IsRegistered(PChar);
+                               });
 }
 
-bool CBattlefieldHandler::ReachedMaxCapacity(int battlefieldId) const
+auto CBattlefieldHandler::ReachedMaxCapacity(int battlefieldId) const -> bool
 {
     // area all areas full
     if (m_Battlefields.size() >= (size_t)m_MaxBattlefields)
@@ -337,7 +326,7 @@ bool CBattlefieldHandler::ReachedMaxCapacity(int battlefieldId) const
     return false;
 }
 
-uint8 CBattlefieldHandler::MaxBattlefieldAreas() const
+auto CBattlefieldHandler::MaxBattlefieldAreas() const -> uint8
 {
     return m_MaxBattlefields;
 }

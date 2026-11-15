@@ -104,6 +104,27 @@ describe('Spawn Handler', function()
         end)
     end)
 
+    -- Each needs a zone no earlier test has loaded. The mobs are outside spawn slots, which spawn on their own at load.
+    describe('first zone load', function()
+        it('spawns night mobs without waiting for a spawn tick', function()
+            assert(GetZone(xi.zone.NORTH_GUSTABERG) == nil, 'precondition: North Gustaberg is not loaded yet')
+            xi.test.world:setVanaTime(22, 0)
+
+            player:gotoZone(xi.zone.NORTH_GUSTABERG)
+
+            player.entities:get(17211792).assert:isSpawned() -- Black_Wolf
+        end)
+
+        it('holds night mobs back on a daytime load', function()
+            assert(GetZone(xi.zone.MERIPHATAUD_MOUNTAINS) == nil, 'precondition: Meriphataud Mountains is not loaded yet')
+            xi.test.world:setVanaTime(12, 0)
+
+            player:gotoZone(xi.zone.MERIPHATAUD_MOUNTAINS)
+
+            player.entities:get(17264681).assert.no:isSpawned() -- Bogy
+        end)
+    end)
+
     describe('time-based spawns', function()
         it('spawns night mobs during night', function()
             player:gotoZone(xi.zone.ATTOHWA_CHASM)
@@ -127,20 +148,20 @@ describe('Spawn Handler', function()
         end)
 
         it('spawns evening mobs during evening', function()
-            player:gotoZone(xi.zone.YUGHOTT_GROTTO)
+            player:gotoZone(xi.zone.EAST_RONFAURE_S)
             xi.test.world:setVanaTime(18, 0)
 
-            local mob = player.entities:moveTo('Grotto_Bats')
+            local mob = player.entities:moveTo('Ding_Bats')
             mob:setRespawnTime(1)
             xi.test.world:tick(xi.tick.SPAWN)
             mob.assert:isSpawned()
         end)
 
         it('blocks evening mobs during day', function()
-            player:gotoZone(xi.zone.YUGHOTT_GROTTO)
+            player:gotoZone(xi.zone.EAST_RONFAURE_S)
             xi.test.world:setVanaTime(12, 0)
 
-            local mob = player.entities:moveTo('Grotto_Bats')
+            local mob = player.entities:moveTo('Ding_Bats')
             mob:despawn()
             mob:setRespawnTime(1)
             xi.test.world:tick(xi.tick.SPAWN)
@@ -370,6 +391,41 @@ describe('Spawn Handler', function()
                 crab.assert:isSpawned()
             end
         end)
+
+        it('does not revive Rose Garden during its despawn fade', function()
+            player:gotoZone(xi.zone.YUHTUNGA_JUNGLE)
+            local ID = zones[xi.zone.YUHTUNGA_JUNGLE]
+            local roseGarden = player.entities:get(ID.mob.ROSE_GARDEN)
+
+            DisallowRespawn(ID.mob.ROSE_GARDEN, false)
+            SpawnMob(ID.mob.ROSE_GARDEN)
+
+            -- The spawn wave lands before onMobDespawn blocks the respawn
+            DespawnMob(ID.mob.ROSE_GARDEN)
+            xi.test.world:tick(xi.tick.SPAWN)
+            xi.test.world:tickEntity(roseGarden)
+
+            roseGarden.assert.no:isSpawned()
+        end)
+
+        it('does not reset a live Rose Garden from its previous death', function()
+            player:gotoZone(xi.zone.YUHTUNGA_JUNGLE)
+            local ID = zones[xi.zone.YUHTUNGA_JUNGLE]
+            local roseGarden = player.entities:get(ID.mob.ROSE_GARDEN)
+
+            DisallowRespawn(ID.mob.ROSE_GARDEN, false)
+            SpawnMob(ID.mob.ROSE_GARDEN)
+            player:claimAndKillMob(roseGarden)
+
+            -- The placeholder grows back into Rose Garden
+            DisallowRespawn(ID.mob.ROSE_GARDEN, false)
+            SpawnMob(ID.mob.ROSE_GARDEN)
+            roseGarden:setHP(1000)
+
+            xi.test.world:tick(xi.tick.SPAWN)
+
+            assert(roseGarden:getHP() == 1000, 'the live Rose Garden was respawned at full HP')
+        end)
     end)
 
     -- Per-mob spawn windows: spawnHour/despawnHour on mob_spawn_points.
@@ -570,11 +626,9 @@ describe('Spawn Handler', function()
             local nm = player.entities:get(ID.mob.NUNYENUNC)
             local ph = player.entities:get(ID.mob.NUNYENUNC - 1)
 
-            for _ = 1, 100 do
-                if nm:isSpawned() then
-                    break
-                end
+            xi.test.world:setSlotChance(nm, 100)
 
+            if not nm:isSpawned() then
                 player:claimAndKillMob(ph)
                 xi.test.world:skipTime(305)
                 xi.test.world:tick(xi.tick.SPAWN)
@@ -589,11 +643,9 @@ describe('Spawn Handler', function()
             local nm = player.entities:get(ID.mob.NUNYENUNC)
             local ph = player.entities:get(ID.mob.NUNYENUNC - 1)
 
-            for _ = 1, 100 do
-                if nm:isSpawned() then
-                    break
-                end
+            xi.test.world:setSlotChance(nm, 100)
 
+            if not nm:isSpawned() then
                 player:claimAndKillMob(ph)
                 xi.test.world:skipTime(305)
                 xi.test.world:tick(xi.tick.SPAWN)
@@ -603,6 +655,310 @@ describe('Spawn Handler', function()
             xi.test.world:skipTime(305)
             xi.test.world:tick(xi.tick.SPAWN)
             ph.assert:isSpawned()
+        end)
+    end)
+
+    -- Valkurm Emperor and Golden Bat each share a spawn slot with their placeholder
+    describe('lottery slot', function()
+        ---@type CTestEntity
+        local nm
+        ---@type CTestEntity
+        local ph
+
+        local function killAndRespawn(mob)
+            player:claimAndKillMob(mob)
+            xi.test.world:skipTime(305)
+            xi.test.world:tick(xi.tick.SPAWN)
+        end
+
+        before_each(function()
+            player:gotoZone(xi.zone.VALKURM_DUNES)
+            local ID = zones[xi.zone.VALKURM_DUNES]
+            nm = player.entities:get(ID.mob.VALKURM_EMPEROR)
+            ph = player.entities:get(ID.mob.VALKURM_EMPEROR - 4)
+
+            xi.test.world:setSlotChance(nm, 100)
+
+            if nm:isSpawned() then
+                nm:despawn()
+                SpawnMob(ph:getID())
+            end
+        end)
+
+        it('rolls the NM in place of its placeholder', function()
+            killAndRespawn(ph)
+
+            nm.assert:isSpawned()
+            ph.assert.no:isSpawned()
+        end)
+
+        it('brings the same NM back after it deaggros', function()
+            killAndRespawn(ph)
+            nm.assert:isSpawned()
+
+            -- notorious mobs walk home instead of despawning, and a Hill Lizard across the zone marks walkable ground far outside the NM's region
+            nm:setMobMod(xi.mobMod.NO_DESPAWN, 0)
+            local far = player.entities:get(17199263):getPos()
+            nm:setPos(far.x, far.y, far.z)
+            nm:clearPath()
+
+            for _ = 1, 10 do
+                xi.test.world:skipTime(5)
+                xi.test.world:tickEntity(nm)
+            end
+
+            nm.assert.no:isSpawned()
+
+            xi.test.world:skipTime(65)
+            xi.test.world:tick(xi.tick.SPAWN)
+            nm.assert:isSpawned()
+            ph.assert.no:isSpawned()
+        end)
+
+        it('keeps the NM out of the roll until its cooldown ends', function()
+            local ID    = zones[xi.zone.VALKURM_DUNES]
+            local bat   = player.entities:get(ID.mob.GOLDEN_BAT)
+            local batPh = player.entities:get(ID.mob.GOLDEN_BAT - 2)
+            xi.test.world:setSlotChance(bat, 100)
+
+            killAndRespawn(batPh)
+            bat.assert:isSpawned()
+
+            -- the slot rolls again on the NM's own respawn timer
+            player:claimAndKillMob(bat)
+            xi.test.world:tick(xi.tick.SPAWN)
+            batPh.assert.no:isSpawned()
+
+            xi.test.world:skipTime(305)
+            xi.test.world:tick(xi.tick.SPAWN)
+            batPh.assert:isSpawned()
+
+            killAndRespawn(batPh)
+            batPh.assert:isSpawned()
+            bat.assert.no:isSpawned()
+
+            xi.test.world:skipTime(3600)
+            killAndRespawn(batPh)
+            bat.assert:isSpawned()
+        end)
+
+        it('starts the cooldown on a kill only', function()
+            local ID    = zones[xi.zone.VALKURM_DUNES]
+            local bat   = player.entities:get(ID.mob.GOLDEN_BAT)
+            local batPh = player.entities:get(ID.mob.GOLDEN_BAT - 2)
+            xi.test.world:setSlotChance(bat, 100)
+
+            if not bat:isSpawned() then
+                killAndRespawn(batPh)
+            end
+
+            bat.assert:isSpawned()
+
+            -- a despawn the NM survives, like the end of a spawn window
+            DespawnMob(bat:getID())
+            for _ = 1, 3 do
+                xi.test.world:skipTime(5)
+                xi.test.world:tickEntity(bat)
+            end
+
+            bat.assert.no:isSpawned()
+
+            -- nothing was killed, so the placeholder comes back first
+            xi.test.world:skipTime(305)
+            xi.test.world:tick(xi.tick.SPAWN)
+            batPh.assert:isSpawned()
+
+            killAndRespawn(batPh)
+            bat.assert:isSpawned()
+        end)
+    end)
+
+    -- Nussknacker shares a slot with a Sand Lizard and its script only lets it spawn in a sandstorm
+    describe('weather lottery slot', function()
+        ---@type CTestEntity
+        local nm
+        ---@type CTestEntity
+        local ph
+
+        local function killAndRespawn(mob)
+            player:claimAndKillMob(mob)
+            xi.test.world:skipTime(305)
+            xi.test.world:tick(xi.tick.SPAWN)
+        end
+
+        before_each(function()
+            player:gotoZone(xi.zone.QUICKSAND_CAVES)
+            local ID = zones[xi.zone.QUICKSAND_CAVES]
+            nm = player.entities:get(ID.mob.NUSSKNACKER)
+            ph = player.entities:get(ID.mob.NUSSKNACKER - 6)
+
+            xi.test.world:setSlotChance(nm, 100)
+
+            -- every case starts in clear weather with the placeholder up and the NM off cooldown
+            xi.test.world:skipTime(3600)
+            xi.test.world:tick(xi.tick.SPAWN)
+            if nm:isSpawned() then
+                DespawnMob(nm:getID())
+                for _ = 1, 3 do
+                    xi.test.world:skipTime(5)
+                    xi.test.world:tickEntity(nm)
+                end
+            end
+
+            if not ph:isSpawned() then
+                SpawnMob(ph:getID())
+            end
+        end)
+
+        it('brings the placeholder back in clear weather', function()
+            killAndRespawn(ph)
+
+            ph.assert:isSpawned()
+            nm.assert.no:isSpawned()
+        end)
+
+        it('rolls the NM in a sandstorm', function()
+            player:setWeather(xi.weather.SAND_STORM)
+            killAndRespawn(ph)
+
+            nm.assert:isSpawned()
+            ph.assert.no:isSpawned()
+        end)
+
+        it('does not roll the NM in a dust storm', function()
+            player:setWeather(xi.weather.DUST_STORM)
+            killAndRespawn(ph)
+
+            ph.assert:isSpawned()
+            nm.assert.no:isSpawned()
+        end)
+
+        it('leaves the NM up when the sandstorm ends', function()
+            player:setWeather(xi.weather.SAND_STORM)
+            killAndRespawn(ph)
+            nm.assert:isSpawned()
+
+            player:setWeather(xi.weather.NONE)
+            xi.test.world:skipTime(5)
+            xi.test.world:tickEntity(nm)
+            nm.assert:isSpawned()
+        end)
+    end)
+
+    -- Citipati shares a slot with its placeholder Corse, and both only spawn from 20:00 to 04:00
+    describe('night lottery slot', function()
+        ---@type CTestEntity
+        local nm
+        ---@type CTestEntity
+        local ph
+
+        local function killAndRespawn(mob)
+            player:claimAndKillMob(mob)
+            xi.test.world:skipTime(305)
+            xi.test.world:tick(xi.tick.SPAWN)
+        end
+
+        -- a despawn the mob survives
+        local function leaveAlive(mob)
+            DespawnMob(mob:getID())
+            for _ = 1, 3 do
+                xi.test.world:skipTime(5)
+                xi.test.world:tickEntity(mob)
+            end
+        end
+
+        -- hour by hour until the spawn window closes and the engine sends the mob home
+        local function waitForDawn(mob)
+            for _ = 1, 24 do
+                xi.test.world:tick(xi.tick.VANA_HOUR)
+                xi.test.world:skipTime(1)
+                xi.test.world:tickEntity(mob)
+                if not mob:isSpawned() then
+                    return
+                end
+            end
+        end
+
+        local function nextDusk()
+            xi.test.world:setVanaTime(22, 0)
+            xi.test.world:skipTime(305)
+            xi.test.world:tick(xi.tick.SPAWN)
+        end
+
+        before_each(function()
+            player:gotoZone(xi.zone.ATTOHWA_CHASM)
+            local ID = zones[xi.zone.ATTOHWA_CHASM]
+            nm = player.entities:get(ID.mob.CITIPATI)
+            ph = player.entities:get(ID.mob.CITIPATI - 1)
+
+            xi.test.world:setVanaTime(22, 0)
+            xi.test.world:setSlotChance(nm, 100)
+
+            -- every case starts at night with the placeholder up, the NM off cooldown and no roll left over
+            xi.test.world:skipTime(10800)
+            xi.test.world:tick(xi.tick.SPAWN)
+            if nm:isSpawned() then
+                leaveAlive(nm)
+            end
+
+            if not ph:isSpawned() then
+                SpawnMob(ph:getID())
+            end
+        end)
+
+        it('rolls the NM in place of its placeholder at night', function()
+            killAndRespawn(ph)
+
+            nm.assert:isSpawned()
+            ph.assert.no:isSpawned()
+        end)
+
+        it('leaves the slot empty during the day', function()
+            xi.test.world:setVanaTime(12, 0)
+            killAndRespawn(ph)
+
+            nm.assert.no:isSpawned()
+            ph.assert.no:isSpawned()
+        end)
+
+        it('brings the placeholder back at dusk, not the NM', function()
+            waitForDawn(ph)
+            ph.assert.no:isSpawned()
+
+            nextDusk()
+            ph.assert:isSpawned()
+            nm.assert.no:isSpawned()
+        end)
+
+        it('keeps the NM off cooldown when it leaves at dawn', function()
+            killAndRespawn(ph)
+            nm.assert:isSpawned()
+
+            waitForDawn(nm)
+            nm.assert.no:isSpawned()
+
+            -- the placeholder opens the next night, and its first kill can roll the NM again
+            nextDusk()
+            ph.assert:isSpawned()
+
+            killAndRespawn(ph)
+            nm.assert:isSpawned()
+        end)
+
+        it('keeps a killed NM out of the roll until its cooldown ends', function()
+            killAndRespawn(ph)
+            nm.assert:isSpawned()
+
+            killAndRespawn(nm)
+            ph.assert:isSpawned()
+
+            killAndRespawn(ph)
+            ph.assert:isSpawned()
+            nm.assert.no:isSpawned()
+
+            xi.test.world:skipTime(10800)
+            killAndRespawn(ph)
+            nm.assert:isSpawned()
         end)
     end)
 end)

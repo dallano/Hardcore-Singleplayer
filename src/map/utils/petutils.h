@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -24,6 +24,12 @@
 
 #include "common/cbasetypes.h"
 #include "common/mmo.h"
+#include "data/enums/damage_type.h"
+#include "data/enums/ecosystem.h"
+#include "data/enums/skill_type.h"
+#include "modifier.h"
+
+#include <string>
 
 enum PETID
 {
@@ -316,15 +322,15 @@ namespace petutils
 void LoadPetList();
 void FreePetList();
 
-void  SpawnPet(CBattleEntity* PMaster, uint32 PetID, bool spawningFromZone);
-void  SpawnMobPet(CBattleEntity* PMaster, uint32 PetID, bool preserveName = false);
-void  DetachPet(CBattleEntity* PMaster);
-void  DespawnPet(CBattleEntity* PMaster);
-void  AttackTarget(CBattleEntity* PMaster, CBattleEntity* PTarget);
-void  RetreatToMaster(CBattleEntity* PMaster);
-int16 PerpetuationCost(uint32 id, uint8 level);
-void  ExtendCharm(CBattleEntity* PPet, uint16 minSeconds, uint16 maxSeconds);
-void  LoadPet(CBattleEntity* PMaster, uint32 PetID, bool spawningFromZone);
+void SpawnPet(CBattleEntity* PMaster, uint32 PetID, bool spawningFromZone);
+void SpawnMobPet(CBattleEntity* PMaster, uint32 PetID, bool preserveName = false);
+void DetachPet(CBattleEntity* PMaster);
+void DespawnPet(CBattleEntity* PMaster);
+void AttackTarget(CBattleEntity* PMaster, CBattleEntity* PTarget);
+void RetreatToMaster(CBattleEntity* PMaster);
+auto PerpetuationCost(uint32 id, uint8 level) -> int16;
+void ExtendCharm(CBattleEntity* PPet, uint16 minSeconds, uint16 maxSeconds);
+void LoadPet(CBattleEntity* PMaster, uint32 PetID, bool spawningFromZone);
 
 void CalculateAvatarStats(CBattleEntity* PMaster, CPetEntity* PPet);
 void CalculateWyvernStats(CBattleEntity* PMaster, CPetEntity* PPet);
@@ -335,9 +341,9 @@ void FinalizePetStatistics(CBattleEntity* PMaster, CPetEntity* PPet);
 
 void SetupPetWithMaster(CBattleEntity* PMaster, CPetEntity* PPet);
 
-bool CheckPetModType(CBattleEntity* PPet, PetModType petmod);
-bool IsTandemActive(CBattleEntity* PAttacker);
+auto CheckPetModType(CBattleEntity* PPet, PetModType petmod) -> bool;
+auto IsTandemActive(CBattleEntity* PAttacker) -> bool;
 
-Pet_t* GetPetInfo(uint32 PetID);
+auto GetPetInfo(uint32 PetID) -> Pet_t*;
 
 }; // namespace petutils

@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -20,6 +20,7 @@
 */
 #pragma once
 
+#include "common/macros.h"
 #include "controller.h"
 
 class CCharEntity;
@@ -30,7 +31,9 @@ class CPlayerController : public CController
 public:
     CPlayerController(CCharEntity*);
 
-    virtual ~CPlayerController();
+    ~CPlayerController() override;
+
+    DISALLOW_COPY_AND_MOVE(CPlayerController);
 
     auto Tick(timer::time_point tick) -> Task<void> override;
     auto Cast(EntityId target, SpellID spellid) -> bool override;
@@ -44,6 +47,7 @@ public:
 
     auto getLastAttackTime() -> timer::time_point;
     void setLastAttackTime(timer::time_point);
+    void setEngageLockedUntil(timer::time_point);
 
     auto getLastSpellFinishedTime() -> timer::time_point;
     void setLastSpellFinishedTime(timer::time_point);
@@ -57,6 +61,7 @@ public:
 
 protected:
     timer::time_point m_lastAttackTime{ timer::now() };
+    timer::time_point m_engageLockedUntil{};
     timer::time_point m_spellFinishedTime{ timer::now() };
     timer::time_point m_errMsgTime{ timer::now() };
     CWeaponSkill*     m_lastWeaponSkill{ nullptr };

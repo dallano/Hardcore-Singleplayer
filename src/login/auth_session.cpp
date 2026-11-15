@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2023 LandSandBoat Dev Teams
@@ -37,7 +37,7 @@ using json = nlohmann::json;
 namespace
 {
 
-constexpr bool isBcryptHash(const std::string& passHash)
+constexpr auto isBcryptHash(const std::string& passHash) -> bool
 {
     return std::size(passHash) == 60 &&
            passHash[0] == '$' &&
@@ -47,54 +47,6 @@ constexpr bool isBcryptHash(const std::string& passHash)
 }
 
 } // namespace
-
-void auth_session::start()
-{
-    if (socket_.lowest_layer().is_open())
-    {
-        socket_.async_handshake(
-            asio::ssl::stream_base::server,
-            [this, self = shared_from_this()](std::error_code ec)
-            {
-                if (!ec)
-                {
-                    do_read();
-                }
-                else
-                {
-                    const auto errStr = fmt::format("Error from {}: (EC: {}), {}", ipAddress, ec.value(), ec.message());
-                    ShowWarning(errStr);
-                    ShowWarning("Failed to handshake!");
-                    if (errStr.find("wrong version number (SSL routines)") != std::string::npos)
-                    {
-                        ShowWarning("This is likely due to the client using an outdated/incompatible version of xiloader.");
-                        ShowWarning("Please make sure you're using the latest release: https://github.com/LandSandBoat/xiloader/releases");
-                    }
-                    socket_.next_layer().close();
-                }
-            });
-    }
-}
-
-void auth_session::do_read()
-{
-    std::memset(buffer_.data(), 0, buffer_.size());
-
-    socket_.async_read_some(
-        asio::buffer(buffer_.data(), buffer_.size()),
-        [this, self = shared_from_this()](std::error_code ec, std::size_t length)
-        {
-            if (!ec)
-            {
-                read_func();
-            }
-            else
-            {
-                DebugSockets(fmt::format("async_read_some error in auth_session from IP {} ({}: {})", ipAddress, ec.value(), ec.message()));
-                handle_error(ec, self);
-            }
-        });
-}
 
 void auth_session::read_func()
 {
@@ -306,11 +258,32 @@ void auth_session::read_func()
                 return;
             }
 
+            // clients behind the same address get different game udp ports, see profileAvailableNotice
+            uint16     udpPortSlot = 1;
+            const auto slots       = db::preparedStmt("SELECT udp_port_slot FROM accounts_profile "
+                                                      "WHERE client_addr = ? AND accid != ? AND refreshed > NOW() - INTERVAL 2 HOUR "
+                                                      "ORDER BY udp_port_slot",
+                                                      ipAddress,
+                                                      accountID);
+
+            FOR_DB_MULTIPLE_RESULTS(slots)
+            {
+                const auto taken = slots->get<uint16>("udp_port_slot");
+                if (taken > udpPortSlot)
+                {
+                    break;
+                }
+
+                udpPortSlot = taken + 1;
+            }
+
             // keeps the account's last open status
-            if (!db::preparedStmt("INSERT INTO accounts_profile(accid, session_hash) VALUES(?, ?) "
-                                  "ON DUPLICATE KEY UPDATE session_hash = VALUES(session_hash), refreshed = NOW()",
+            if (!db::preparedStmt("INSERT INTO accounts_profile(accid, session_hash, client_addr, udp_port_slot) VALUES(?, ?, ?, ?) "
+                                  "ON DUPLICATE KEY UPDATE session_hash = VALUES(session_hash), client_addr = VALUES(client_addr), udp_port_slot = VALUES(udp_port_slot), refreshed = NOW()",
                                   accountID,
-                                  hash))
+                                  hash,
+                                  ipAddress,
+                                  udpPortSlot))
             {
                 ShowErrorFmt("Failed to store the profile credential of account {}", accountID);
                 sendLoginResult(login_result::LOGIN_ERROR);
@@ -340,7 +313,7 @@ void auth_session::read_func()
 
             loginHelpers::clearLoginFailures(ipAddress);
 
-            auto& session          = loginHelpers::get_authenticated_session(ipAddress, asStringFromUntrustedSource(hash, sizeof(hash)));
+            auto& session          = loginHelpers::get_authenticated_session(ipAddress, std::string(reinterpret_cast<const char*>(hash), sizeof(hash)));
             session.accountID      = accountID;
             session.authorizedTime = timer::now();
         }
@@ -382,7 +355,7 @@ void auth_session::read_func()
                     return;
                 }
 
-                accid = (accid < 1000 ? 1000 : accid);
+                accid = std::max<uint32>(accid, 1000);
 
                 // creating new account
                 std::tm timecreateinfo = earth_time::to_local_tm();
@@ -414,7 +387,6 @@ void auth_session::read_func()
                 sendLoginResult(login_result::LOGIN_ERROR_CREATE_TAKEN);
                 return;
             }
-            break;
         }
         case login_cmd::LOGIN_CHANGE_PASSWORD:
         {
@@ -447,7 +419,7 @@ void auth_session::read_func()
             if (status & ACCOUNT_STATUS_CODE::NORMAL)
             {
                 // Account info verified, update password
-                if (updated_password == "")
+                if (updated_password.empty())
                 {
                     ShowWarningFmt("login_parse: Empty password: Could not update password for user <{}>.", username);
                     sendLoginResult(login_result::LOGIN_ERROR_CHANGE_PASSWORD);
@@ -614,25 +586,7 @@ void auth_session::read_func()
     }
 }
 
-void auth_session::do_write(std::size_t length)
-{
-    asio::async_write(
-        socket_,
-        asio::buffer(buffer_.data(), length),
-        [this, self = shared_from_this()](std::error_code ec, std::size_t /*length*/)
-        {
-            if (!ec)
-            {
-                write_func();
-            }
-            else
-            {
-                ShowError(ec.message());
-            }
-        });
-}
-
-Maybe<std::pair<uint32, uint32>> auth_session::validatePassword(std::string username, std::string password)
+auto auth_session::validatePassword(std::string username, std::string password) -> Maybe<std::pair<uint32, uint32>>
 {
     uint32 accountID = 0;
     uint32 status    = 0;

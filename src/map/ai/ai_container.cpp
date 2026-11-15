@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -27,6 +27,8 @@
 #include "entities/base_entity.h"
 #include "entities/battle_entity.h"
 #include "entities/char_entity.h"
+#include "entities/pet_entity.h"
+#include "lua/luautils.h"
 #include "states/ability_state.h"
 #include "states/attack_state.h"
 #include "states/death_state.h"
@@ -42,12 +44,12 @@
 #include "states/weaponskill_state.h"
 #include "status_effect_container.h"
 
-CAIContainer::CAIContainer(CBaseEntity* _PEntity)
-: CAIContainer(_PEntity, nullptr, nullptr, nullptr)
+CAIContainer::CAIContainer(CBaseEntity* entity)
+: CAIContainer(entity, nullptr, nullptr, nullptr)
 {
 }
 
-CAIContainer::CAIContainer(CBaseEntity*                   _PEntity,
+CAIContainer::CAIContainer(CBaseEntity*                   entity,
                            std::unique_ptr<CPathFind>&&   _pathfind,
                            std::unique_ptr<CController>&& _controller,
                            std::unique_ptr<CTargetFind>&& _targetfind)
@@ -56,8 +58,8 @@ CAIContainer::CAIContainer(CBaseEntity*                   _PEntity,
 , Controller(std::move(_controller))
 , m_Tick(timer::now())
 , m_PrevTick(timer::now())
-, PEntity(_PEntity)
-, ActionQueue(_PEntity)
+, PEntity(entity)
+, ActionQueue(entity)
 {
 }
 
@@ -281,7 +283,7 @@ auto CAIContainer::Internal_WeaponSkill(const EntityId& target, uint16 wsid) -> 
     return false;
 }
 
-auto CAIContainer::Internal_MobSkill(const EntityId& target, uint16 wsid, Maybe<timer::duration> castTimeOverride) -> bool
+auto CAIContainer::Internal_MobSkill(const EntityId& target, uint16 wsid, Maybe<timer::duration> castTimeOverride, Maybe<uint16> tpCostOverride) -> bool
 {
     auto* entity = dynamic_cast<CBattleEntity*>(PEntity);
     if (entity)
@@ -291,7 +293,7 @@ auto CAIContainer::Internal_MobSkill(const EntityId& target, uint16 wsid, Maybe<
             return false;
         }
 
-        return ChangeState<CMobSkillState>(entity, target, wsid, castTimeOverride);
+        return ChangeState<CMobSkillState>(entity, target, wsid, castTimeOverride, tpCostOverride);
     }
     return false;
 }
@@ -500,6 +502,22 @@ auto CAIContainer::Tick(const timer::time_point tick) -> Task<void>
         }
     }
 
+    // magic and mobskill states resolve their own interrupt at their finish.
+    const auto shouldGoInactive = [&]() -> bool
+    {
+        auto* battle = dynamic_cast<CBattleEntity*>(PEntity);
+
+        return battle && battle->isAlive() && !IsCurrentState<CInactiveState>() &&
+               !IsCurrentState<CMagicState>() && !IsCurrentState<CMobSkillState>() &&
+               battle->StatusEffectContainer->HasPreventActionEffect(true);
+    };
+
+    // A prevent-action effect that landed since our last tick must stop the controller acting on this one.
+    if (shouldGoInactive())
+    {
+        Inactive(0ms, false);
+    }
+
     if (Controller && Controller->canUpdate)
     {
         co_await Controller->Tick(tick);
@@ -536,15 +554,15 @@ auto CAIContainer::Tick(const timer::time_point tick) -> Task<void>
         {
             finishCurrentState(tick);
         }
+
+        // the resumed state must not act under a prevent-action effect.
+        if (shouldGoInactive())
+        {
+            break;
+        }
     }
 
-    // Magic and mobskill states decide their own interrupt at their finish (mid-action
-    // prevent-action effects don't cancel them on retail), so we never force them inactive
-    // from here. Once such a state ends, this poll parks the entity inactive.
-    if (auto* battle = dynamic_cast<CBattleEntity*>(PEntity);
-        battle && battle->isAlive() && !IsCurrentState<CInactiveState>() &&
-        !IsCurrentState<CMagicState>() && !IsCurrentState<CMobSkillState>() &&
-        battle->StatusEffectContainer->HasPreventActionEffect(true))
+    if (shouldGoInactive())
     {
         Inactive(0ms, false);
     }

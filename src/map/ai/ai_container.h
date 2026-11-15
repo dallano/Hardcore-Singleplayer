@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "common/macros.h"
 #include <memory>
 #include <stack>
 #include <vector>
@@ -47,8 +48,9 @@ public:
     CAIContainer(CBaseEntity*, std::unique_ptr<CPathFind>&&, std::unique_ptr<CController>&&, std::unique_ptr<CTargetFind>&&);
 
     // no copy construct/assign (only move)
-    CAIContainer(const CAIContainer&)            = delete;
-    CAIContainer& operator=(const CAIContainer&) = delete;
+    ~CAIContainer() = default;
+
+    DISALLOW_COPY_AND_MOVE(CAIContainer);
 
     auto Cast(const EntityId& target, SpellID spellid) const -> bool;
     auto Engage(const EntityId& target) const -> bool;
@@ -73,7 +75,7 @@ public:
     auto Internal_ChangeTarget(const EntityId& target) const -> bool;
     auto Internal_Disengage() const -> bool;
     auto Internal_WeaponSkill(const EntityId& target, uint16 wsid) -> bool;
-    auto Internal_MobSkill(const EntityId& target, uint16 wsid, Maybe<timer::duration> castTimeOverride) -> bool;
+    auto Internal_MobSkill(const EntityId& target, uint16 wsid, Maybe<timer::duration> castTimeOverride, Maybe<uint16> tpCostOverride = std::nullopt) -> bool;
     auto Internal_PetSkill(const EntityId& target, uint16 abilityid) -> bool;
     auto Internal_Ability(const EntityId& target, uint16 abilityid) -> bool;
     auto Internal_RangedAttack(const EntityId& target) -> bool;

@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -19,10 +19,10 @@
 ===========================================================================
 */
 
-#ifndef _GUILD_H
-#define _GUILD_H
+#pragma once
 
 #include "common/cbasetypes.h"
+#include "common/macros.h"
 #include <array>
 #include <string>
 
@@ -52,9 +52,11 @@ public:
     CGuild(uint8 id, const std::string& pointsName);
     ~CGuild();
 
+    DISALLOW_COPY_AND_MOVE(CGuild);
+
     std::vector<CItemContainer*> guildShops;
 
-    uint8 id() const;
+    auto id() const -> uint8;
 
     void updateGuildPointsPattern(uint8 pattern);
     auto addGuildPoints(CCharEntity* PChar, const CItem* PItem, uint32 tradedQuantity) const -> std::pair<uint8, int16>;
@@ -67,5 +69,3 @@ private:
     std::array<uint8, GP_ITEM_RANKS>                 m_GPItemsRank{};
     std::array<std::vector<GPItem_t>, GP_ITEM_RANKS> m_GPItems{};
 };
-
-#endif

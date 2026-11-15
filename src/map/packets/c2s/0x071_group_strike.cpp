@@ -27,6 +27,7 @@
 #include "ipc_client.h"
 #include "items/item_linkshell.h"
 #include "linkshell.h"
+#include "packets/c2s/validation.h"
 #include "party.h"
 #include "utils/charutils.h"
 
@@ -63,7 +64,7 @@ auto GP_CLI_COMMAND_GROUP_STRIKE::validate(MapSession* PSession, const CCharEnti
 
 void GP_CLI_COMMAND_GROUP_STRIKE::process(MapSession* PSession, CCharEntity* PChar) const
 {
-    const auto victimName = db::escapeString(asStringFromUntrustedSource(this->sName, sizeof(this->sName)));
+    const auto victimName = asStringFromUntrustedSource(this->sName, sizeof(this->sName));
 
     switch (static_cast<GP_CLI_COMMAND_GROUP_STRIKE_KIND>(this->Kind))
     {
@@ -136,7 +137,7 @@ void GP_CLI_COMMAND_GROUP_STRIKE::process(MapSession* PSession, CCharEntity* PCh
             }
 
             // Ensure the player has a linkshell equipped
-            if (auto* PItemLinkshell = reinterpret_cast<CItemLinkshell*>(PChar->getEquip(SLOT_LINK1)))
+            if (auto* PItemLinkshell = PChar->getLinkshell(SLOT_LINK1))
             {
                 message::send(ipc::LinkshellRemove{
                     .requesterId   = PChar->id,
@@ -155,7 +156,7 @@ void GP_CLI_COMMAND_GROUP_STRIKE::process(MapSession* PSession, CCharEntity* PCh
             }
 
             // Ensure the player has a linkshell equipped
-            if (auto* PItemLinkshell = reinterpret_cast<CItemLinkshell*>(PChar->getEquip(SLOT_LINK2)))
+            if (auto* PItemLinkshell = PChar->getLinkshell(SLOT_LINK2))
             {
                 message::send(ipc::LinkshellRemove{
                     .requesterId   = PChar->id,

@@ -351,8 +351,9 @@ end
 ---@param params physicalMobSkillHitParams
 ---@param isSneakAttack boolean
 ---@param critChance number
+---@param action CAction
 ---@return physicalHitInfo
-local handleSinglePhysicalHit = function(caster, target, baseHitDamage, params, isSneakAttack, critChance)
+local handleSinglePhysicalHit = function(caster, target, baseHitDamage, params, isSneakAttack, critChance, action)
     local hitParried               = xi.combat.physical.isParried(target, caster) and not params.skipParry
     local hitGuarded               = xi.combat.physical.isGuarded(target, caster) and not params.skipGuard
     local isCritical               = isSneakAttack or math.randomFloat(0, 1) < critChance -- TODO: check if ranged can crit with SA
@@ -376,11 +377,12 @@ local handleSinglePhysicalHit = function(caster, target, baseHitDamage, params, 
     local pDif             = xi.combat.physical.calculateMeleePDIF(caster, target, xi.skill.BLUE_MAGIC, params.attackMultiplier, isCritical, params.applyLevelCorrection, params.ignoreDefense, params.ignoreDefenseFactor, false, xi.slot.MAIN, params.isCannonball)
     local hitDamage        = 0
 
-    -- TODO: is this true of blue magic too?
     -- Guard does work and isnt a miss like mobskills
     if hitGuarded then
         hitInfo.hitGuarded = true
-        pDif = pDif - 1
+        pDif               = math.max(pDif - 1, 0)
+
+        action:resolution(target:getID(), xi.action.resolution.GUARD)
     end
 
     hitDamage = math.floor(baseHitDamage * pDif)
@@ -396,10 +398,18 @@ local handleSinglePhysicalHit = function(caster, target, baseHitDamage, params, 
         if target:getMod(xi.mod.SHIELD_MASTERY_TP) > 0 then
             blockedWithShieldMastery = true
         end
+
+        action:resolution(target:getID(), xi.action.resolution.BLOCK)
     end
 
     hitDamage = math.floor(hitDamage * xi.combat.damage.physicalElementSDT(target, params.damageType))
     hitDamage = math.floor(hitDamage * xi.combat.damage.calculateDamageAdjustment(target, true, false, false, false))
+
+    -- TODO: check if Scarlet Delirium works on blue magic
+    -- Souleater (yes really)
+    if params.attackType ~= xi.attackType.RANGED then
+        hitDamage = hitDamage + xi.combat.damage.souleaterAddition(caster)
+    end
 
     hitDamage = xi.automaton.handleEqualizer(target, hitDamage)
 
@@ -486,8 +496,6 @@ local function applyPhysicalSpellDamage(caster, target, spell, params, returnInf
 
     spell:setCritical(anyCrit)
 
-    caster:delStatusEffectSilent(xi.effect.EFFLUX)
-
     if hitsLanded > 0 and totalDamage > 0 then
         local tpToCaster = xi.combat.tp.calculateTPGainOnMagicalDamage(caster, target, totalDamage) * math.max(params.tpHitsLanded - 1, 0) -- Calculate extra TP gained from multihits. takeSpellDamage accounts for one already.
 
@@ -509,6 +517,21 @@ local function applyPhysicalSpellDamage(caster, target, spell, params, returnInf
     end
 
     return totalDamage
+end
+
+-- Set Burst Affinity to be removed when the cast is finished for AoE purposes
+-- Only runs on the first target
+---@param caster CBaseEntity
+---@param target CBaseEntity
+---@param action CAction
+local setBurstAffinityCleanup = function(caster, target, action)
+    if target:getID() == action:getPrimaryTargetID() then
+        local burstAffinityEffect = caster:getStatusEffect(xi.effect.BURST_AFFINITY)
+
+        if burstAffinityEffect then
+            burstAffinityEffect:addEffectFlag(xi.effectFlag.MAGIC_END)
+        end
+    end
 end
 
 -----------------------------------
@@ -628,14 +651,43 @@ end
 ---@param target CBaseEntity
 ---@param spell CSpell
 ---@param params blueSkillParams
+---@param action CAction
 ---@return number
-xi.spells.blue.usePhysicalSpell = function(caster, target, spell, params)
+-- TODO: Reduce complexity
+-- Disable cyclomatic complexity check for this function:
+-- luacheck: ignore 561
+xi.spells.blue.usePhysicalSpell = function(caster, target, spell, params, action)
     spell:setCritical(false)
 
     local isCannonball = spell:getID() == xi.magic.spell.CANNONBALL
     local baseDamage   = getPhysicalBlueMagicBaseDamage(caster, target, spell, params, isCannonball)
     local ftp          = params.ftp0 or 1
     local tp           = getTPBonus(caster, params)
+
+    -- Set effects to be removed when the cast is finished for AoE purposes
+    -- Only run on the first target
+    if target:getID() == action:getPrimaryTargetID() then
+        if params.hasEfflux then
+            local effluxEffect = caster:getStatusEffect(xi.effect.EFFLUX)
+
+            if effluxEffect then
+                effluxEffect:addEffectFlag(xi.effectFlag.MAGIC_END)
+            end
+        end
+
+        -- Player Chain Affinity is removed in CCharEntity::OnCastFinished() when skillchains are checked
+        -- TODO: non-players couldn't get a skillchain because of the above, should they?
+        if
+            params.hasChainAffinity and
+            not caster:isPC()
+        then
+            local chainAffinityEffect = caster:getStatusEffect(xi.effect.CHAIN_AFFINITY)
+
+            if chainAffinityEffect then
+                chainAffinityEffect:addEffectFlag(xi.effectFlag.MAGIC_END)
+            end
+        end
+    end
 
     if tp > 0 then
         ftp = xi.spells.blue.calculatefTP(tp, params.ftp0, params.ftp1500, params.ftp3000)
@@ -659,13 +711,13 @@ xi.spells.blue.usePhysicalSpell = function(caster, target, spell, params)
     local potencyAttackMod  = 1 + (caster:getMerit(xi.merit.PHYSICAL_POTENCY) * 2) / 256 -- Each merit value is 2, but SE uses 4/256 for attack merit values.
     local spellAttackMod    = params.attackMult
     local attackMultiplier  = spellAttackMod * potencyAttackMod
-    local hitrate           = calculateHitrate(caster, target, params.bonusAcc)
+    local firstHitrate      = calculateHitrate(caster, target, params.bonusAcc + 100)
+    local subsequentHitrate = calculateHitrate(caster, target, params.bonusAcc)
     local finaldmg          = 0
     local sneakIsApplicable = false
     local trickAttackTarget = nil
     if
-        hitrate ~= -1 and -- -1 = PD/ALL_MISS
-        spell:getAoE() == xi.aoeType.NONE and
+        firstHitrate ~= -1 and -- -1 = PD/ALL_MISS
         params.attackType ~= xi.attackType.RANGED
     then
         if
@@ -694,6 +746,7 @@ xi.spells.blue.usePhysicalSpell = function(caster, target, spell, params)
         local attackAnticipated = false
         local attackYaegasumi   = false
         local chance            = math.randomFloat(0, 1)
+        local hitrate           = hitNumber == 1 and firstHitrate or subsequentHitrate
 
         ----------------------------------
         -- Handle Utsusemi and Blink
@@ -726,13 +779,16 @@ xi.spells.blue.usePhysicalSpell = function(caster, target, spell, params)
 
             local damageForThisHit = (hitNumber == 1) and firstHitDamage or subsequentDamage
 
-            hitInfo = handleSinglePhysicalHit(caster, target, damageForThisHit, hitParams, sneakIsApplicable, params.critChance)
+            hitInfo = handleSinglePhysicalHit(caster, target, damageForThisHit, hitParams, sneakIsApplicable, params.critChance, action)
 
             hitInfo.shadowsConsumed  = shadowsConsumed
 
             if hitInfo.hitDamage > 0 then
                 params.tpHitsLanded = params.tpHitsLanded + 1
             end
+
+            params.hitsLanded = params.hitsLanded + 1
+            sneakIsApplicable = false -- SA is deleted after the first hit
         else
             hitInfo          = xi.mobskills.defaultHitInfo(hitNumber)
             hitInfo.missType = 'Evaded / Missed'
@@ -766,12 +822,15 @@ end
 ---@param target CBaseEntity
 ---@param spell CSpell
 ---@param params blueSkillParams
+---@param action CAction
 ---@return number
-xi.spells.blue.useMagicalSpell = function(caster, target, spell, params)
+xi.spells.blue.useMagicalSpell = function(caster, target, spell, params, action)
     -- In individual magical spells, don't use params.effect for the added effect
     -- This would affect the resistance check for damage here
     -- We just want that to affect the resistance check for the added effect
     -- Use params.addedEffect instead
+
+    setBurstAffinityCleanup(caster, target, action)
 
     -- Initial values
     local initialD   = utils.clamp(caster:getMainLvl() + 2, 0, params.baseDamageCap)
@@ -858,8 +917,6 @@ xi.spells.blue.useMagicalSpell = function(caster, target, spell, params)
         spell:setMsg(spell:getMagicBurstMessage()) -- "Magic Burst!"
 
         caster:triggerRoeEvent(xi.roeTrigger.MAGIC_BURST)
-
-        caster:delStatusEffectSilent(xi.effect.BURST_AFFINITY)
     end
 
     finalDamage = math.floor(finalDamage * xi.spells.damage.calculateEbullienceMultiplier(caster, spellGroup))
@@ -869,7 +926,7 @@ xi.spells.blue.useMagicalSpell = function(caster, target, spell, params)
 end
 
 -- Spell script Helper function.
-xi.spells.blue.useDrainSpell = function(caster, target, spell, params, damageCap, mpDrain)
+xi.spells.blue.useDrainSpell = function(caster, target, spell, params, damageCap, mpDrain, action)
     local finalDamage = 0
 
     -- Early returns
@@ -929,9 +986,9 @@ xi.spells.blue.useDrainSpell = function(caster, target, spell, params, damageCap
         spell:setMsg(spell:getMagicBurstMessage()) -- "Magic Burst!"
 
         caster:triggerRoeEvent(xi.roeTrigger.MAGIC_BURST)
-
-        caster:delStatusEffectSilent(xi.effect.BURST_AFFINITY)
     end
+
+    setBurstAffinityCleanup(caster, target, action)
 
     finalDamage = math.floor(finalDamage * xi.spells.damage.calculateEbullienceMultiplier(caster, spellGroup))
     finalDamage = math.floor(finalDamage * xi.combat.damage.calculateDamageAdjustment(target, false, true, false, false))
@@ -971,7 +1028,7 @@ xi.spells.blue.useDrainSpell = function(caster, target, spell, params, damageCap
 end
 
 -- Breath-type blue magic spells.
-xi.spells.blue.useBreathSpell = function(caster, target, spell, params)
+xi.spells.blue.useBreathSpell = function(caster, target, spell, params, action)
     -- Early return.
     if
         params.isConal and               -- Conal breath spells
@@ -1083,8 +1140,9 @@ xi.spells.blue.useBreathSpell = function(caster, target, spell, params)
         spell:setMsg(spell:getMagicBurstMessage())
 
         caster:triggerRoeEvent(xi.roeTrigger.MAGIC_BURST)
-        caster:delStatusEffectSilent(xi.effect.BURST_AFFINITY)
     end
+
+    setBurstAffinityCleanup(caster, target, action)
 
     return dmg
 end

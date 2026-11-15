@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -20,6 +20,8 @@
 */
 
 #include "battle_entity.h"
+
+#include <algorithm>
 
 #include "enums/four_cc.h"
 
@@ -43,10 +45,13 @@
 #include "attack.h"
 #include "attackround.h"
 #include "data/enums/mob_mod.h"
+#include "entities/automaton_entity.h"
 #include "entities/char_entity.h"
+#include "entities/pet_entity.h"
 #include "items/item_weapon.h"
 #include "job_points.h"
 #include "lua/luautils.h"
+#include "monstrosity.h"
 #include "notoriety_container.h"
 #include "packets/s2c/0x029_battle_message.h"
 #include "recast_container.h"
@@ -69,26 +74,14 @@ CBattleEntity::CBattleEntity()
     TracyZoneScoped;
 
     m_OwnerID.clean();
-    m_mlvl = 0;
-    m_slvl = 0;
-
-    m_mjob = xi::Job::WAR;
-    m_sjob = xi::Job::WAR;
-
-    m_magicEvasion = 0;
 
     m_Weapons[SLOT_MAIN]   = nullptr;
     m_Weapons[SLOT_SUB]    = nullptr;
     m_Weapons[SLOT_RANGED] = nullptr;
     m_Weapons[SLOT_AMMO]   = nullptr;
-    m_dualWield            = false;
 
     std::memset(&health, 0, sizeof(health));
     health.maxhp = 1;
-
-    PPet    = nullptr;
-    PParty  = nullptr;
-    PMaster = nullptr;
 
     StatusEffectContainer = std::make_unique<CStatusEffectContainer>(this);
     PRecastContainer      = std::make_unique<CRecastContainer>(this);
@@ -99,12 +92,6 @@ CBattleEntity::CBattleEntity()
     m_modStat[xi::Mod::HTH_SDT]    = 0;
     m_modStat[xi::Mod::IMPACT_SDT] = 0;
 
-    m_Immunity   = xi::Immunity::None;
-    isCharmed    = false;
-    m_unkillable = false;
-
-    m_DeathType = DEATH_TYPE::NONE;
-
     BattleHistory.lastHitTaken_atkType = xi::AttackType::None;
 }
 
@@ -113,7 +100,7 @@ CBattleEntity::~CBattleEntity()
     TracyZoneScoped;
 }
 
-bool CBattleEntity::IsDualWielding()
+auto CBattleEntity::IsDualWielding() -> bool
 {
     if (objtype == TYPE_MOB)
     {
@@ -128,12 +115,12 @@ auto CBattleEntity::isDead() const -> bool
     return (health.hp <= 0 || status == xi::Status::Disappear || PAI->IsCurrentState<CDeathState>() || PAI->IsCurrentState<CDespawnState>());
 }
 
-bool CBattleEntity::isAlive()
+auto CBattleEntity::isAlive() const -> bool
 {
     return !isDead();
 }
 
-bool CBattleEntity::isFullyHealed()
+auto CBattleEntity::isFullyHealed() const -> bool
 {
     if (isAlive())
     {
@@ -145,7 +132,7 @@ bool CBattleEntity::isFullyHealed()
     return false;
 }
 
-bool CBattleEntity::isInDynamis()
+auto CBattleEntity::isInDynamis() -> bool
 {
     auto* PZone = loc.zone == nullptr ? zoneutils::GetZone(loc.destination) : loc.zone;
     if (PZone)
@@ -155,17 +142,17 @@ bool CBattleEntity::isInDynamis()
     return false;
 }
 
-bool CBattleEntity::isInAssault()
+auto CBattleEntity::isInAssault() -> bool
 {
     if (loc.zone != nullptr)
     {
         return (loc.zone->GetTypeMask() & xi::ZoneType::Instanced) != xi::ZoneType::Unknown &&
-               (loc.zone->GetRegionID() >= REGION_TYPE::WEST_AHT_URHGAN && loc.zone->GetRegionID() <= REGION_TYPE::ALZADAAL);
+               (loc.zone->GetRegionID() >= xi::Region::WestAhtUrhgan && loc.zone->GetRegionID() <= xi::Region::Alzadaal);
     }
     return false;
 }
 
-bool CBattleEntity::isInAdoulin()
+auto CBattleEntity::isInAdoulin() -> bool
 {
     if (loc.zone != nullptr)
     {
@@ -185,23 +172,23 @@ bool CBattleEntity::isInAdoulin()
     return false;
 }
 
-bool CBattleEntity::isInGarrison()
+auto CBattleEntity::isInGarrison() -> bool
 {
     return luautils::callGlobal<bool>("xi.garrison.isInGarrison", this);
 }
 
-bool CBattleEntity::inMogHouse()
+auto CBattleEntity::inMogHouse() -> bool
 {
-    if (this->objtype == TYPE_PC)
+    if (auto* PChar = dynamic_cast<CCharEntity*>(this))
     {
-        return static_cast<CCharEntity*>(this)->inMogHouse();
+        return PChar->inMogHouse();
     }
 
     return false;
 }
 
 // return true if the mob has immunity
-bool CBattleEntity::hasImmunity(xi::Immunity imID)
+auto CBattleEntity::hasImmunity(xi::Immunity imID) -> bool
 {
     if (objtype == TYPE_MOB || objtype == TYPE_PET)
     {
@@ -210,7 +197,7 @@ bool CBattleEntity::hasImmunity(xi::Immunity imID)
     return false;
 }
 
-bool CBattleEntity::isAsleep()
+auto CBattleEntity::isAsleep() -> bool
 {
     return PAI->IsCurrentState<CInactiveState>();
 }
@@ -220,7 +207,7 @@ auto CBattleEntity::isMounted() const -> bool
     return (animation == xi::Animation::Chocobo || animation == xi::Animation::Mount);
 }
 
-bool CBattleEntity::isSitting()
+auto CBattleEntity::isSitting() -> bool
 {
     return (animation == xi::Animation::Healing || animation == xi::Animation::Sit || (animation >= xi::Animation::Sitchair0 && animation <= xi::Animation::Sitchair10));
 }
@@ -282,7 +269,7 @@ void CBattleEntity::UpdateHealth()
     health.modhp = baseHPBonus + foodHPBonus;
     health.modmp = baseMPBonus + foodMPBonus;
 
-    if (objtype == TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         health.modhp = std::clamp(health.modhp, 1, 9999);
         health.modmp = std::clamp(health.modmp, 0, 9999);
@@ -300,7 +287,7 @@ void CBattleEntity::UpdateHealth()
  *                                                                       *
  ************************************************************************/
 
-uint8 CBattleEntity::GetHPP() const
+auto CBattleEntity::GetHPP() const -> uint8
 {
     if (health.hp == 0)
     {
@@ -310,7 +297,7 @@ uint8 CBattleEntity::GetHPP() const
     return static_cast<uint8>(std::max<uint8>(1, std::floor((static_cast<float>(health.hp) / static_cast<float>(GetMaxHP())) * 100.0f)));
 }
 
-int32 CBattleEntity::GetMaxHP() const
+auto CBattleEntity::GetMaxHP() const -> int32
 {
     return health.modhp;
 }
@@ -321,7 +308,7 @@ int32 CBattleEntity::GetMaxHP() const
  *                                                                       *
  ************************************************************************/
 
-uint8 CBattleEntity::GetMPP() const
+auto CBattleEntity::GetMPP() const -> uint8
 {
     if (health.mp == 0)
     {
@@ -331,7 +318,7 @@ uint8 CBattleEntity::GetMPP() const
     return static_cast<uint8>(std::max<uint8>(1, std::floor((static_cast<float>(health.mp) / static_cast<float>(GetMaxMP())) * 100.0f)));
 }
 
-int32 CBattleEntity::GetMaxMP() const
+auto CBattleEntity::GetMaxMP() const -> int32
 {
     return health.modmp;
 }
@@ -344,7 +331,7 @@ int32 CBattleEntity::GetMaxMP() const
  *                                                                       *
  ************************************************************************/
 
-uint8 CBattleEntity::UpdateSpeed(bool run)
+auto CBattleEntity::UpdateSpeed(bool run) -> uint8
 {
     int16 outputSpeed = 0;
 
@@ -391,7 +378,7 @@ uint8 CBattleEntity::UpdateSpeed(bool run)
         // Positive movement speed from gear and from Atmas. Only highest applies. Multiplicative to base speed.
         float gearFactor = 1.0f;
 
-        if (objtype == TYPE_PC)
+        if (dynamic_cast<const CCharEntity*>(this) != nullptr)
         {
             gearFactor = std::clamp<float>(1.0f + static_cast<float>(getMaxGearMod(xi::Mod::MOVE_SPEED_GEAR_BONUS)) / 100.0f, 1.0f, 1.25f);
         }
@@ -413,7 +400,7 @@ uint8 CBattleEntity::UpdateSpeed(bool run)
         }
 
         // Set cap if a PC (Default 80).
-        if (objtype == TYPE_PC)
+        if (dynamic_cast<const CCharEntity*>(this) != nullptr)
         {
             outputSpeed = std::clamp<int16>(outputSpeed, 0, settings::get<uint8>("map.SPEED_LIMIT"));
         }
@@ -452,12 +439,12 @@ uint8 CBattleEntity::UpdateSpeed(bool run)
     return speed;
 }
 
-bool CBattleEntity::CanRest()
+auto CBattleEntity::CanRest() const -> bool
 {
     return !getMod(xi::Mod::REGEN_DOWN) && !StatusEffectContainer->HasStatusEffectByFlag(xi::StatusEffectFlag::NoRest);
 }
 
-bool CBattleEntity::Rest(float rate)
+auto CBattleEntity::Rest(float rate) -> bool
 {
     bool didRest = false;
 
@@ -489,7 +476,21 @@ auto CBattleEntity::GetWeaponDelay(bool tp) -> uint32
 
     if (auto* weapon = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_MAIN]))
     {
-        uint16 weaponDelay = weapon->getDelay() + getMod(xi::Mod::DELAY);
+        bool isJugPet = objtype == TYPE_PET && static_cast<CPetEntity*>(this)->getPetType() == PET_TYPE::JUG_PET;
+
+        const auto* PMonipulator = monstrosity::AsMonipulator(this);
+
+        const auto baseDelay = [&]() -> uint16
+        {
+            if (PMonipulator != nullptr)
+            {
+                return monstrosity::GetWeaponDelay(PMonipulator);
+            }
+
+            return weapon->getDelay();
+        }();
+
+        auto weaponDelay = static_cast<uint16>(baseDelay + getMod(xi::Mod::DELAY));
 
         // Flat bonuses/Penalties (Bonuses would be negative in value)
         int16 martialArts = 0;
@@ -499,14 +500,15 @@ auto CBattleEntity::GetWeaponDelay(bool tp) -> uint32
         float hasteMultiplier     = 1.0f;
         float delayModMultiplier  = 1.0f + getMod(xi::Mod::DELAYP) / 100.0f;
 
-        // H2H (Mobs do not benefit from Martial Arts)
+        // H2H (Mobs, Jugpets and Monipulators do not benefit from Martial Arts)
         // TODO: Do Trusts benefit from Martial Arts?
-        if (weapon->isHandToHand() && objtype != TYPE_MOB)
+        if (weapon->isHandToHand() && objtype != TYPE_MOB && !isJugPet && PMonipulator == nullptr)
         {
             martialArts = getMod(xi::Mod::MARTIAL_ARTS) * 1000 / 60; // TODO: Job points?
         }
 
         // Sub-weapon
+        // TODO: Capture if mobs get a delay reduction from DUAL_WIELD. This may be a similar scenario to MARTIAL_ARTS where they use a defined delay and but no benefit from traits.
         else if (auto* subweapon = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_SUB]);
                  subweapon && subweapon->getDmgType() > xi::DamageType::None && subweapon->getDmgType() < xi::DamageType::HandToHand)
         {
@@ -549,7 +551,7 @@ auto CBattleEntity::GetWeaponDelay(bool tp) -> uint32
 
                 hasteMagic   = std::clamp<float>(hasteMagic, -1.0f, 0.4375f);
                 hasteAbility = std::clamp<float>(hasteAbility, -0.25f, 0.25f);
-                hasteGear    = std::clamp<float>(hasteGear, -0.25f, 0.25f);
+                hasteGear    = std::min(hasteGear, 0.25f);
 
                 float hasteCap  = 1.0f - settings::get<float>("main.DELAY_REDUCTION_CAP");
                 hasteMultiplier = std::clamp<float>(1.0f - hasteMagic - hasteAbility - hasteGear, hasteCap, 2.0f);
@@ -573,17 +575,17 @@ auto CBattleEntity::GetWeaponDelay(bool tp) -> uint32
     return finalDelay;
 }
 
-float CBattleEntity::GetMeleeRange(const CBattleEntity* target) const
+auto CBattleEntity::GetMeleeRange(const CBattleEntity* target) const -> float
 {
     return modelHitboxSize + 2.0f + target->modelHitboxSize;
 }
 
-float CBattleEntity::GetRangedAttackRange()
+auto CBattleEntity::GetRangedAttackRange() -> float
 {
     return 25.0f;
 }
 
-int16 CBattleEntity::GetRangedWeaponDelay(bool forTPCalc)
+auto CBattleEntity::GetRangedWeaponDelay(bool forTPCalc) -> int16
 {
     CItemWeapon* PRange = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_RANGED]);
     CItemWeapon* PAmmo  = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_AMMO]);
@@ -617,7 +619,7 @@ int16 CBattleEntity::GetRangedWeaponDelay(bool forTPCalc)
     return delay;
 }
 
-int16 CBattleEntity::GetAmmoDelay()
+auto CBattleEntity::GetAmmoDelay() -> int16
 {
     CItemWeapon* PAmmo = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_AMMO]);
 
@@ -630,7 +632,7 @@ int16 CBattleEntity::GetAmmoDelay()
     return delay;
 }
 
-uint16 CBattleEntity::GetMainWeaponDmg()
+auto CBattleEntity::GetMainWeaponDmg() -> uint16
 {
     TracyZoneScoped;
 
@@ -710,9 +712,14 @@ uint16 CBattleEntity::GetMainWeaponDmg()
         }
     }
 
+    if (const auto* PMonipulator = monstrosity::AsMonipulator(this))
+    {
+        return monstrosity::GetBaseDamage(PMonipulator, xi::Mod::MAIN_DMG_RATING);
+    }
+
     if (auto* weapon = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_MAIN]))
     {
-        if ((weapon->getReqLvl() > GetMLevel()) && objtype == TYPE_PC)
+        if ((weapon->getReqLvl() > GetMLevel()) && dynamic_cast<const CCharEntity*>(this) != nullptr)
         {
             // TODO: Determine the difference between augments and latents w.r.t. equipment scaling.
             // MAIN_DMG_RATING already has equipment scaling applied elsewhere.
@@ -730,7 +737,7 @@ uint16 CBattleEntity::GetMainWeaponDmg()
     return 0;
 }
 
-uint16 CBattleEntity::GetSubWeaponDmg()
+auto CBattleEntity::GetSubWeaponDmg() -> uint16
 {
     TracyZoneScoped;
 
@@ -773,7 +780,7 @@ uint16 CBattleEntity::GetSubWeaponDmg()
 
     if (auto* weapon = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_SUB]))
     {
-        if ((weapon->getReqLvl() > GetMLevel()) && objtype == TYPE_PC)
+        if ((weapon->getReqLvl() > GetMLevel()) && dynamic_cast<const CCharEntity*>(this) != nullptr)
         {
             uint16 dmg = weapon->getDamage();
             dmg *= GetMLevel() * 3;
@@ -789,9 +796,15 @@ uint16 CBattleEntity::GetSubWeaponDmg()
     return 0;
 }
 
-uint16 CBattleEntity::GetRangedWeaponDmg()
+auto CBattleEntity::GetRangedWeaponDmg() -> uint16
 {
     TracyZoneScoped;
+
+    // Ranged monster moves such as Sharp Sting hit as hard as the Monipulator's melee.
+    if (const auto* PMonipulator = monstrosity::AsMonipulator(this))
+    {
+        return monstrosity::GetBaseDamage(PMonipulator, xi::Mod::RANGED_DMG_RATING);
+    }
 
     uint16 dmg = 0;
 
@@ -873,7 +886,7 @@ uint16 CBattleEntity::GetRangedWeaponDmg()
 
     if (auto* weapon = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_RANGED]))
     {
-        if ((weapon->getReqLvl() > GetMLevel()) && objtype == TYPE_PC)
+        if ((weapon->getReqLvl() > GetMLevel()) && dynamic_cast<const CCharEntity*>(this) != nullptr)
         {
             uint16 scaleddmg = weapon->getDamage();
             scaleddmg *= GetMLevel() * 3;
@@ -888,7 +901,7 @@ uint16 CBattleEntity::GetRangedWeaponDmg()
     }
     if (auto* ammo = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_AMMO]))
     {
-        if ((ammo->getReqLvl() > GetMLevel()) && objtype == TYPE_PC)
+        if ((ammo->getReqLvl() > GetMLevel()) && dynamic_cast<const CCharEntity*>(this) != nullptr)
         {
             uint16 scaleddmg = ammo->getDamage();
             scaleddmg *= GetMLevel() * 3;
@@ -905,7 +918,7 @@ uint16 CBattleEntity::GetRangedWeaponDmg()
 }
 
 // https://www.bg-wiki.com/ffxi/Weapon_Rank
-uint16 CBattleEntity::GetMainWeaponRank()
+auto CBattleEntity::GetMainWeaponRank() -> uint16
 {
     uint16 wDamage = GetMainWeaponDmg();
 
@@ -915,7 +928,7 @@ uint16 CBattleEntity::GetMainWeaponRank()
         wDamage -= weapon->getModifier(xi::Mod::DMG_RATING);    // Company sword, Maneater, etc don't boost weapon rank
         // apply the H2H formula adjustment only to players
         // as mobs use H2H for dual wield and thus further research is needed
-        if (objtype == TYPE_PC && weapon->getSkillType() == xi::SkillType::HandToHand)
+        if (dynamic_cast<const CCharEntity*>(this) != nullptr && weapon->getSkillType() == xi::SkillType::HandToHand)
         {
             wDamage += 3;
         }
@@ -923,7 +936,7 @@ uint16 CBattleEntity::GetMainWeaponRank()
     return wDamage / 9;
 }
 
-uint16 CBattleEntity::GetSubWeaponRank()
+auto CBattleEntity::GetSubWeaponRank() -> uint16
 {
     uint16 wDamage = GetSubWeaponDmg();
 
@@ -936,7 +949,7 @@ uint16 CBattleEntity::GetSubWeaponRank()
     return wDamage / 9;
 }
 
-uint16 CBattleEntity::GetRangedWeaponRank()
+auto CBattleEntity::GetRangedWeaponRank() -> uint16
 {
     // Weapon rank uses only the ranged weapon's damage (or ammo for throwing),
     // not the combined ranged + ammo total that GetRangedWeaponDmg() returns.
@@ -947,7 +960,7 @@ uint16 CBattleEntity::GetRangedWeaponRank()
 
     if (auto* weapon = dynamic_cast<CItemWeapon*>(item))
     {
-        if ((weapon->getReqLvl() > GetMLevel()) && objtype == TYPE_PC)
+        if ((weapon->getReqLvl() > GetMLevel()) && dynamic_cast<const CCharEntity*>(this) != nullptr)
         {
             uint16 scaleddmg = weapon->getDamage();
             scaleddmg *= GetMLevel() * 3;
@@ -972,7 +985,7 @@ uint16 CBattleEntity::GetRangedWeaponRank()
  *                                                                       *
  ************************************************************************/
 
-int16 CBattleEntity::addTP(int16 tp)
+auto CBattleEntity::addTP(int16 tp) -> int16
 {
     // When adding TP, we must adjust for Inhibit TP effect, which reduces TP gain.
     if (tp > 0)
@@ -982,7 +995,7 @@ int16 CBattleEntity::addTP(int16 tp)
 
         float TPMulti = 1.0;
 
-        if (objtype == TYPE_PC)
+        if (dynamic_cast<const CCharEntity*>(this) != nullptr)
         {
             TPMulti = settings::get<float>("map.PLAYER_TP_MULTIPLIER");
         }
@@ -1015,7 +1028,7 @@ int16 CBattleEntity::addTP(int16 tp)
     return abs(tp);
 }
 
-int32 CBattleEntity::addHP(int32 hp)
+auto CBattleEntity::addHP(int32 hp) -> int32
 {
     if (health.hp == 0 && hp < 0)
     {
@@ -1044,7 +1057,7 @@ int32 CBattleEntity::addHP(int32 hp)
     return abs(hp);
 }
 
-int32 CBattleEntity::addMP(int32 mp)
+auto CBattleEntity::addMP(int32 mp) -> int32
 {
     int32 cap = std::clamp(health.mp + mp, 0, GetMaxMP());
     mp        = health.mp - cap;
@@ -1073,10 +1086,8 @@ auto CBattleEntity::takeDamage(int32 amount, CBattleEntity* attacker /* = nullpt
     PAI->EventHandler.triggerListener("TAKE_DAMAGE", this, amount, attacker, (uint16)attackType, (uint16)damageType);
 
     // RoE Damage Taken Trigger
-    if (this->objtype == TYPE_PC)
+    if (auto* PChar = dynamic_cast<CCharEntity*>(this))
     {
-        auto* PChar = static_cast<CCharEntity*>(this);
-
         if (amount > 0)
         {
             roeutils::event(ROE_EVENT::ROE_DMGTAKEN, PChar, RoeDatagram("dmg", amount));
@@ -1089,11 +1100,11 @@ auto CBattleEntity::takeDamage(int32 amount, CBattleEntity* attacker /* = nullpt
             }
         }
     }
-    else if (attacker && attacker->objtype == TYPE_PC)
+    else if (auto* PChar = dynamic_cast<CCharEntity*>(attacker))
     {
         if (amount > 0)
         {
-            roeutils::event(ROE_EVENT::ROE_DMGDEALT, static_cast<CCharEntity*>(attacker), RoeDatagram("dmg", amount));
+            roeutils::event(ROE_EVENT::ROE_DMGDEALT, PChar, RoeDatagram("dmg", amount));
         }
 
         // Took dmg from non ws source, so remove ws data var.  Skillchain damage
@@ -1116,7 +1127,7 @@ auto CBattleEntity::takeDamage(int32 amount, CBattleEntity* attacker /* = nullpt
     return addHP(-amount);
 }
 
-uint16 CBattleEntity::STR()
+auto CBattleEntity::STR() -> uint16
 {
     auto* weapon = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_MAIN]);
 
@@ -1128,37 +1139,37 @@ uint16 CBattleEntity::STR()
     return std::clamp(stats.STR + getMod(xi::Mod::STR), 0, 999);
 }
 
-uint16 CBattleEntity::DEX()
+auto CBattleEntity::DEX() const -> uint16
 {
     return std::clamp(stats.DEX + getMod(xi::Mod::DEX), 0, 999);
 }
 
-uint16 CBattleEntity::VIT()
+auto CBattleEntity::VIT() const -> uint16
 {
     return std::clamp(stats.VIT + getMod(xi::Mod::VIT), 0, 999);
 }
 
-uint16 CBattleEntity::AGI()
+auto CBattleEntity::AGI() const -> uint16
 {
     return std::clamp(stats.AGI + getMod(xi::Mod::AGI), 0, 999);
 }
 
-uint16 CBattleEntity::INT()
+auto CBattleEntity::INT() const -> uint16
 {
     return std::clamp(stats.INT + getMod(xi::Mod::INT), 0, 999);
 }
 
-uint16 CBattleEntity::MND()
+auto CBattleEntity::MND() const -> uint16
 {
     return std::clamp(stats.MND + getMod(xi::Mod::MND), 0, 999);
 }
 
-uint16 CBattleEntity::CHR()
+auto CBattleEntity::CHR() const -> uint16
 {
     return std::clamp(stats.CHR + getMod(xi::Mod::CHR), 0, 999);
 }
 
-uint16 CBattleEntity::ATT(SLOTTYPE slot)
+auto CBattleEntity::ATT(SLOTTYPE slot) -> uint16
 {
     TracyZoneScoped;
 
@@ -1167,10 +1178,17 @@ uint16 CBattleEntity::ATT(SLOTTYPE slot)
     auto* weapon        = dynamic_cast<CItemWeapon*>(m_Weapons[slot]);
     float strMultiplier = 0.5;
 
+    const auto* PMonipulator = monstrosity::AsMonipulator(this);
+
     // https://www.bg-wiki.com/ffxi/Strength
-    if (objtype != TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(this) == nullptr)
     {
         strMultiplier = 0.5;
+    }
+    else if (PMonipulator != nullptr)
+    {
+        // Monipulators use the fist multiplier whatever their species.
+        strMultiplier = 0.75f;
     }
     else if (weapon && weapon->isTwoHanded()) // 2-handed weapon
     {
@@ -1200,7 +1218,11 @@ uint16 CBattleEntity::ATT(SLOTTYPE slot)
         ATT += this->getMod(xi::Mod::ENSPELL_DMG);
     }
 
-    if (this->objtype & TYPE_PC)
+    if (PMonipulator != nullptr)
+    {
+        ATT += monstrosity::GetCombatSkill(PMonipulator);
+    }
+    else if (dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         if (weapon)
         {
@@ -1213,7 +1235,7 @@ uint16 CBattleEntity::ATT(SLOTTYPE slot)
             }
         }
     }
-    else if (this->objtype == TYPE_PET && ((CPetEntity*)this)->getPetType() == PET_TYPE::AUTOMATON)
+    else if (this->objtype == TYPE_PET && static_cast<CPetEntity*>(this)->getPetType() == PET_TYPE::AUTOMATON)
     {
         ATT += this->GetSkill(xi::SkillType::AutomatonMelee);
     }
@@ -1250,7 +1272,7 @@ auto CBattleEntity::RATT(uint16 bonusAtt) -> uint16
     uint16 skillLevel    = 0;
     double strMultiplier = 0.5;
 
-    if (objtype == TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         strMultiplier = settings::get<float>("main.RANGED_STR_ATTACK_MULTIPLIER");
         auto* weapon  = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_RANGED]);
@@ -1308,7 +1330,10 @@ auto CBattleEntity::RATT(uint16 bonusAtt) -> uint16
     return std::max<int16>(1, RATT + (RATT * getMod(xi::Mod::RATTP) / 100.f) + std::min<int16>((RATT * getMod(xi::Mod::FOOD_RATTP) / 100.f), getMod(xi::Mod::FOOD_RATT_CAP)));
 }
 
-inline uint32 GetAccFromSkill(uint32 skill)
+namespace
+{
+
+inline auto GetAccFromSkill(uint32 skill) -> uint32
 {
     uint32 accuracy = skill;
 
@@ -1328,6 +1353,8 @@ inline uint32 GetAccFromSkill(uint32 skill)
     return accuracy;
 }
 
+} // namespace
+
 auto CBattleEntity::RACC(uint16 bonusAcc) -> uint16
 {
     TracyZoneScoped;
@@ -1340,7 +1367,7 @@ auto CBattleEntity::RACC(uint16 bonusAcc) -> uint16
 
     int32 RACC = 0;
 
-    if (objtype & TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         auto* weapon = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_RANGED]);
 
@@ -1391,7 +1418,7 @@ auto CBattleEntity::RACC(uint16 bonusAcc) -> uint16
 
         RACC = GetAccFromSkill(skillLevel);
         RACC += std::floor(AGI() * 0.5);
-        RACC += getMod(xi::Mod::ACC) + bonusAcc;
+        RACC += getMod(xi::Mod::RACC) + bonusAcc;
 
         // Tandem Strike is listed here in ACC call but no clue if it works for automatons or RACC in general
     }
@@ -1412,7 +1439,7 @@ auto CBattleEntity::RACC(uint16 bonusAcc) -> uint16
         // TODO: does this work for ranged accuracy?
         if (petutils::IsTandemActive(this))
         {
-            if (this->PMaster && this->PMaster->objtype == TYPE_PC)
+            if (this->PMaster && dynamic_cast<const CCharEntity*>(this->PMaster) != nullptr)
             {
                 RACC += this->PMaster->getMod(xi::Mod::TANDEM_STRIKE_POWER);
             }
@@ -1444,13 +1471,13 @@ auto CBattleEntity::RACC(uint16 bonusAcc) -> uint16
     return std::max(1, RACC + std::min<int16>(((100 + getMod(xi::Mod::FOOD_RACCP) * RACC) / 100), getMod(xi::Mod::FOOD_RACC_CAP)));
 }
 
-uint16 CBattleEntity::ACC(uint8 attackNumber, uint16 offsetAccuracy)
+auto CBattleEntity::ACC(uint8 attackNumber, uint16 offsetAccuracy) -> uint16
 {
     TracyZoneScoped;
 
     int32 ACC = 0;
 
-    if (this->objtype & TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         float         dexMultiplier = 0.5f;
         xi::SkillType skill         = xi::SkillType::None;
@@ -1507,8 +1534,16 @@ uint16 CBattleEntity::ACC(uint8 attackNumber, uint16 offsetAccuracy)
             dexMultiplier = settings::get<float>("main.HAND_TO_HAND_DEX_ACCURACY_MULTIPLIER");
         }
 
-        uint32_t skillLevel = GetSkill(skill) + iLvlSkill;
-        ACC                 = GetAccFromSkill(skillLevel);
+        if (const auto* PMonipulator = monstrosity::AsMonipulator(this))
+        {
+            // Fitted to retail Monipulator accuracy.
+            dexMultiplier = 0.75f;
+            ACC           = GetAccFromSkill(monstrosity::GetCombatSkill(PMonipulator));
+        }
+        else
+        {
+            ACC = GetAccFromSkill(GetSkill(skill) + iLvlSkill);
+        }
 
         if (auto* weapon = dynamic_cast<CItemWeapon*>(m_Weapons[SLOT_MAIN]); weapon && weapon->isTwoHanded())
         {
@@ -1542,7 +1577,7 @@ uint16 CBattleEntity::ACC(uint8 attackNumber, uint16 offsetAccuracy)
         ACC = ACC + std::min<int16>((ACC * getMod(xi::Mod::FOOD_ACCP) / 100.f), getMod(xi::Mod::FOOD_ACC_CAP));
         return std::max<int16>(0, ACC);
     }
-    else if (this->objtype == TYPE_PET && ((CPetEntity*)this)->getPetType() == PET_TYPE::AUTOMATON)
+    else if (this->objtype == TYPE_PET && static_cast<CPetEntity*>(this)->getPetType() == PET_TYPE::AUTOMATON)
     {
         int32 skillLevel = this->GetSkill(xi::SkillType::AutomatonMelee);
 
@@ -1557,7 +1592,7 @@ uint16 CBattleEntity::ACC(uint8 attackNumber, uint16 offsetAccuracy)
 
         if (petutils::IsTandemActive(this))
         {
-            if (this->PMaster && this->PMaster->objtype == TYPE_PC)
+            if (this->PMaster && dynamic_cast<const CCharEntity*>(this->PMaster) != nullptr)
             {
                 ACC += this->PMaster->getMod(xi::Mod::TANDEM_STRIKE_POWER);
             }
@@ -1574,7 +1609,7 @@ uint16 CBattleEntity::ACC(uint8 attackNumber, uint16 offsetAccuracy)
 
         if (petutils::IsTandemActive(this))
         {
-            if (this->PMaster && this->PMaster->objtype == TYPE_PC)
+            if (this->PMaster && dynamic_cast<const CCharEntity*>(this->PMaster) != nullptr)
             {
                 ACC += this->PMaster->getMod(xi::Mod::TANDEM_STRIKE_POWER);
             }
@@ -1603,7 +1638,7 @@ uint16 CBattleEntity::ACC(uint8 attackNumber, uint16 offsetAccuracy)
     return std::max(1, ACC + std::min<int16>(((100 + getMod(xi::Mod::FOOD_ACCP) * ACC) / 100), getMod(xi::Mod::FOOD_ACC_CAP)));
 }
 
-uint16 CBattleEntity::DEF()
+auto CBattleEntity::DEF() -> uint16
 {
     // VIT * 1.5 for PCs / Alter egos / Fellows / Familiars / Wyverns / Avatars / Automatons / Luopans
     // VIT * 0.5 for Enemy NPCs and pets controlled by Charm
@@ -1626,7 +1661,7 @@ uint16 CBattleEntity::DEF()
     // https://www.bg-wiki.com/ffxi/Defense
     // TODO: era setting? Was this always like this?
     // mobs & pets have this pre-calculated elsewhere (mobutils/petutils) and stored in m_modStat[Mod::DEF]
-    if (this->objtype == TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         if (level < 51)
         {
@@ -1644,6 +1679,12 @@ uint16 CBattleEntity::DEF()
         {
             DEF += level + 18 + std::floor((level - 89) / 2);
         }
+    }
+
+    // Retail Monipulator defence fits an A+ skill on top.
+    if (const auto* PMonipulator = monstrosity::AsMonipulator(this))
+    {
+        DEF += monstrosity::GetCombatSkill(PMonipulator);
     }
 
     DEF += getMod(xi::Mod::DEF);
@@ -1670,7 +1711,7 @@ uint16 CBattleEntity::DEF()
     return std::max(1, DEF + (DEF * getMod(xi::Mod::DEFP) / 100) + std::min<int16>((DEF * getMod(xi::Mod::FOOD_DEFP) / 100), getMod(xi::Mod::FOOD_DEF_CAP)));
 }
 
-uint16 CBattleEntity::EVA()
+auto CBattleEntity::EVA() -> uint16
 {
     const bool isAutomaton = this->objtype == TYPE_PET && static_cast<CPetEntity*>(this)->getPetType() == PET_TYPE::AUTOMATON;
 
@@ -1684,7 +1725,15 @@ uint16 CBattleEntity::EVA()
     else
     {
         // Players and automatons use Evasion skill
-        evasion = GetSkill(xi::SkillType::Evasion);
+        evasion = [&]() -> int32
+        {
+            if (const auto* PMonipulator = monstrosity::AsMonipulator(this))
+            {
+                return monstrosity::GetEvasionSkill(PMonipulator);
+            }
+
+            return GetSkill(xi::SkillType::Evasion);
+        }();
 
         if (evasion > 200)
         {
@@ -1707,7 +1756,7 @@ auto CBattleEntity::GetMJob() const -> xi::Job
     return m_mjob;
 }
 
-uint8 CBattleEntity::GetMLevel() const
+auto CBattleEntity::GetMLevel() const -> uint8
 {
     return m_mlvl;
 }
@@ -1722,7 +1771,7 @@ auto CBattleEntity::GetSJob(bool ignoreRestriction) const -> xi::Job
     return m_sjob;
 }
 
-uint8 CBattleEntity::GetSLevel() const
+auto CBattleEntity::GetSLevel() const -> uint8
 {
     if (StatusEffectContainer->HasStatusEffect({ xi::StatusEffect::Obliviscence, xi::StatusEffect::SjRestriction }))
     {
@@ -1760,7 +1809,7 @@ void CBattleEntity::SetMLevel(uint8 mlvl)
 
     m_mlvl = (mlvl == 0 ? 1 : mlvl);
 
-    if (this->objtype & TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         db::preparedStmt("UPDATE char_stats SET mlvl = ? WHERE charid = ? LIMIT 1", m_mlvl, this->id);
     }
@@ -1770,9 +1819,12 @@ void CBattleEntity::SetSLevel(uint8 slvl)
 {
     TracyZoneScoped;
 
-    if (!settings::get<bool>("map.INCLUDE_MOB_SJ") && this->objtype == TYPE_MOB && this->objtype != TYPE_PET)
+    // All mobs have a 1:1 ratio of MainJob/Subjob. A Monipulator's sub job is MON at its main level.
+    const bool mobWithoutSubJob = !settings::get<bool>("map.INCLUDE_MOB_SJ") && this->objtype == TYPE_MOB && this->objtype != TYPE_PET;
+    const bool isMonipulator    = monstrosity::AsMonipulator(this) != nullptr;
+    if (mobWithoutSubJob || isMonipulator)
     {
-        m_slvl = m_mlvl; // All mobs have a 1:1 ratio of MainJob/Subjob
+        m_slvl = m_mlvl;
     }
     else if (this->objtype == TYPE_PET)
     {
@@ -1803,7 +1855,7 @@ void CBattleEntity::SetSLevel(uint8 slvl)
         }
     }
 
-    if (this->objtype & TYPE_PC)
+    if (dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         db::preparedStmt("UPDATE char_stats SET slvl = ? WHERE charid = ? LIMIT 1", m_slvl, this->id);
     }
@@ -1814,7 +1866,7 @@ void CBattleEntity::SetDeathType(uint8 type)
     m_DeathType = static_cast<DEATH_TYPE>(type);
 }
 
-uint8 CBattleEntity::GetDeathType()
+auto CBattleEntity::GetDeathType() const -> uint8
 {
     return static_cast<uint8>(m_DeathType);
 }
@@ -1988,7 +2040,7 @@ void CBattleEntity::delEquipModifiers(CItemEquipment* PItem, bool isDelevel /* =
  *                                                                      *
  ************************************************************************/
 
-int16 CBattleEntity::getMod(xi::Mod modID)
+auto CBattleEntity::getMod(xi::Mod modID) const -> int16
 {
     if (modID == xi::Mod::NONE)
     {
@@ -2009,7 +2061,7 @@ int16 CBattleEntity::getMod(xi::Mod modID)
  *  Get the highest value of the specified modifier across all gear     *
  *                                                                      *
  ************************************************************************/
-int16 CBattleEntity::getMaxGearMod(xi::Mod modID)
+auto CBattleEntity::getMaxGearMod(xi::Mod modID) -> int16
 {
     TracyZoneScoped;
 
@@ -2145,7 +2197,7 @@ void CBattleEntity::removePetModifiers(CPetEntity* PPet)
  *                                                                      *
  ************************************************************************/
 
-uint16 CBattleEntity::GetSkill(xi::SkillType SkillID)
+auto CBattleEntity::GetSkill(xi::SkillType SkillID) -> uint16
 {
     if (static_cast<uint8>(SkillID) < MAX_SKILLTYPE)
     {
@@ -2167,23 +2219,15 @@ void CBattleEntity::delTrait(CTrait* PTrait)
     TracyZoneScoped;
 
     delModifier(PTrait->getMod(), PTrait->getValue());
-    TraitList.erase(std::remove(TraitList.begin(), TraitList.end(), PTrait), TraitList.end());
+    std::erase(TraitList, PTrait);
 }
 
-bool CBattleEntity::hasTrait(uint16 traitID)
+auto CBattleEntity::hasTrait(uint16 traitID) -> bool
 {
-    for (CTrait* Trait : TraitList)
-    {
-        if (Trait->getID() == traitID)
-        {
-            return true;
-        }
-    }
-
-    return false;
+    return std::ranges::contains(TraitList, traitID, &CTrait::getID);
 }
 
-bool CBattleEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags)
+auto CBattleEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags) -> bool
 {
     if (targetFlags & TARGET_ENEMY)
     {
@@ -2229,11 +2273,11 @@ bool CBattleEntity::ValidTarget(CBattleEntity* PInitiator, uint16 targetFlags)
             (PInitiator->objtype == TYPE_PET && static_cast<CPetEntity*>(PInitiator)->getPetType() == PET_TYPE::AUTOMATON && this == PInitiator->PMaster));
 }
 
-bool CBattleEntity::CanUseSpell(CSpell* PSpell)
+auto CBattleEntity::CanUseSpell(CSpell* PSpell) -> bool
 {
     TracyZoneScopedN("CBattleEntity::CanUseSpell");
 
-    return spell::CanUseSpell(this, PSpell) && !PRecastContainer->Has(RECAST_MAGIC, static_cast<Recast>(PSpell->getID()));
+    return spell::CanUseSpell(this, PSpell) && !PRecastContainer->Has(xi::RecastType::Magic, static_cast<xi::Recast>(PSpell->getID()));
 }
 
 void CBattleEntity::Spawn()
@@ -2392,7 +2436,7 @@ void CBattleEntity::OnCastFinished(CMagicState& state, action_t& action)
             break;
         default:
         {
-            if (this->objtype == TYPE_MOB && PActionTarget->objtype == TYPE_PC)
+            if (this->objtype == TYPE_MOB && dynamic_cast<const CCharEntity*>(PActionTarget) != nullptr)
             {
                 CBattleEntity* PCoverAbilityUser = battleutils::GetCoverAbilityUser(PActionTarget, this);
                 IsMagicCovered                   = battleutils::IsMagicCovered(static_cast<CCharEntity*>(PCoverAbilityUser));
@@ -2456,7 +2500,7 @@ void CBattleEntity::OnCastFinished(CMagicState& state, action_t& action)
         }
         else
         {
-            damage = luautils::OnSpellCast(this, PTarget, PSpell);
+            damage = luautils::OnSpellCast(this, PTarget, PSpell, &action);
 
             // Remove Saboteur
             if (PSpell->getSkillType() == xi::SkillType::EnfeeblingMagic)
@@ -2530,7 +2574,7 @@ void CBattleEntity::OnCastFinished(CMagicState& state, action_t& action)
 
         if (IsMagicCovered)
         {
-            state.ApplyMagicCoverEnmity(POriginalTarget, PActionTarget, (CMobEntity*)this);
+            state.ApplyMagicCoverEnmity(POriginalTarget, PActionTarget, static_cast<CMobEntity*>(this));
         }
         else
         {
@@ -2646,7 +2690,7 @@ void CBattleEntity::OnCastFinished(CMagicState& state, action_t& action)
         StatusEffectContainer->DelStatusEffect(xi::StatusEffect::Ebullience);
     }
 
-    PRecastContainer->Add(RECAST_MAGIC, static_cast<Recast>(PSpell->getID()), action.recast);
+    PRecastContainer->Add(xi::RecastType::Magic, static_cast<xi::Recast>(PSpell->getID()), action.recast);
 }
 
 void CBattleEntity::OnCastInterrupted(CMagicState& state, action_t& action, MsgBasic msg, bool blockedCast)
@@ -2765,7 +2809,7 @@ void CBattleEntity::OnAbility(CAbilityState& state, action_t& action)
 
         state.ApplyEnmity();
 
-        PRecastContainer->Add(RECAST_ABILITY, static_cast<Recast>(action.actionid), action.recast);
+        PRecastContainer->Add(xi::RecastType::Ability, static_cast<xi::Recast>(action.actionid), action.recast);
     }
     this->processActionEffectFlags(action);
 }
@@ -2870,7 +2914,7 @@ void CBattleEntity::OnMobSkillFinished(CMobSkillState& state, action_t& action)
     }
     else
     {
-        if (this->objtype == TYPE_MOB && PTarget->objtype == TYPE_PC)
+        if (this->objtype == TYPE_MOB && dynamic_cast<const CCharEntity*>(PTarget) != nullptr)
         {
             CBattleEntity* PCoverAbilityUser = battleutils::GetCoverAbilityUser(PTarget, this);
             if (PCoverAbilityUser != nullptr)
@@ -3017,10 +3061,6 @@ void CBattleEntity::OnMobSkillFinished(CMobSkillState& state, action_t& action)
             // Evading negates knockback
             result.knockback = Knockback::None;
         }
-        else
-        {
-            result.resolution = ActionResolution::Hit;
-        }
 
         if (first)
         {
@@ -3092,7 +3132,7 @@ void CBattleEntity::OnMobSkillFinished(CMobSkillState& state, action_t& action)
     this->processActionEffectFlags(action);
 }
 
-bool CBattleEntity::CanAttack(CBattleEntity* PTarget, std::unique_ptr<CBasicPacket>& errMsg)
+auto CBattleEntity::CanAttack(CBattleEntity* PTarget, std::unique_ptr<CBasicPacket>& errMsg) -> bool
 {
     TracyZoneScopedN("CBattleEntity::CanAttack");
 
@@ -3174,12 +3214,8 @@ void CBattleEntity::OnRangedAttack(CRangeState& state, action_t& action)
     bool  isBarrage    = StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Barrage, 0);
     bool  isSange      = isChar && StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Sange) && getMod(xi::Mod::SANGE_MULTI_HIT) > 0; // Pre-SoA Sange logic check, applied in SoA module
 
-    // Player Barrage check
-    if (isChar && !ammoThrowing && !rangedThrowing && isBarrage)
-    {
-        hitCount += battleutils::getBarrageShotCount(this);
-    }
-    else if (!isChar && isBarrage) // Mobs and trusts have barrage
+    // Player Barrage check. Mobs and trusts have barrage.
+    if ((isChar && !ammoThrowing && !rangedThrowing && isBarrage) || (!isChar && isBarrage))
     {
         hitCount += battleutils::getBarrageShotCount(this);
     }
@@ -3570,7 +3606,7 @@ auto CBattleEntity::GetBattleTarget() const -> CBattleEntity*
     return battleTarget_.resolve<CBattleEntity>();
 }
 
-bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
+auto CBattleEntity::OnAttack(CAttackState& state, action_t& action) -> bool
 {
     TracyZoneScopedN("CBattleEntity::OnAttack");
 
@@ -3673,7 +3709,7 @@ bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
                         auto*         targ_weapon   = dynamic_cast<CItemWeapon*>(PTarget->m_Weapons[SLOT_MAIN]);
                         xi::SkillType skilltype     = xi::SkillType::None;
 
-                        if (PTarget->objtype == TYPE_PC)
+                        if (dynamic_cast<const CCharEntity*>(PTarget) != nullptr)
                         {
                             if (targ_weapon)
                             {
@@ -3687,16 +3723,16 @@ bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
 
                         float mobH2HPenalty = 1.0f;
 
-                        if (PTarget->objtype == TYPE_PC && skilltype == xi::SkillType::HandToHand)
+                        if (dynamic_cast<const CCharEntity*>(PTarget) != nullptr && skilltype == xi::SkillType::HandToHand)
                         {
                             naturalh2hDMG = std::floor<int32>((PTarget->GetSkill(xi::SkillType::HandToHand) * 0.11f) + 3);
                         }
                         else if (PTarget->objtype == TYPE_MOB && targ_weapon && targ_weapon->getSkillType() == xi::SkillType::HandToHand) // This is how Attack Round checks for h2h penalty
                         {
-                            REGION_TYPE regionID = PTarget->loc.zone->GetRegionID();
+                            xi::Region regionID = PTarget->loc.zone->GetRegionID();
                             if (static_cast<CMobEntity*>(PTarget)->getMobMod(xi::MobMod::NoH2hPenalty) == 0)
                             {
-                                if (regionID <= REGION_TYPE::LIMBUS) // Pre TOAU zones
+                                if (regionID <= xi::Region::Limbus) // Pre TOAU zones
                                 {
                                     mobH2HPenalty = 0.425f; // Vanilla - COP
                                 }
@@ -3711,9 +3747,8 @@ bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
                         // Needs verification, as there appears to be conflicting information regarding an attack bonus based on DEX
                         // vs a base damage increase.
                         float attBonus = 1.0f;
-                        if (PTarget->objtype == TYPE_PC && PTarget->GetMJob() == xi::Job::MNK && PTarget->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Counterstance))
+                        if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget); PChar && PTarget->GetMJob() == xi::Job::MNK && PTarget->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Counterstance))
                         {
-                            auto* PChar        = static_cast<CCharEntity*>(PTarget);
                             float csJpModifier = static_cast<float>(PChar->PJobPoints->GetJobPointValue(JP_COUNTERSTANCE_EFFECT) * 2);
                             float targetDex    = static_cast<float>(PTarget->DEX());
 
@@ -3728,14 +3763,14 @@ bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
                         actionResult.spikesParam =
                             battleutils::TakePhysicalDamage(PTarget, this, attack.GetAttackType(), damage, false, SLOT_MAIN, 1, nullptr, true, false, true);
                         actionResult.spikesMessage = MsgBasic::AttackCounteredDamage;
-                        if (PTarget->objtype == TYPE_PC)
+                        if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget))
                         {
-                            charutils::TrySkillUP((CCharEntity*)PTarget, skilltype, GetMLevel());
+                            charutils::TrySkillUP(PChar, skilltype, GetMLevel());
                         } // In case the Automaton can counter
-                        else if (PTarget->objtype == TYPE_PET && PTarget->PMaster && PTarget->PMaster->objtype == TYPE_PC &&
+                        else if (PTarget->objtype == TYPE_PET && PTarget->PMaster && dynamic_cast<const CCharEntity*>(PTarget->PMaster) != nullptr &&
                                  static_cast<CPetEntity*>(PTarget)->getPetType() == PET_TYPE::AUTOMATON)
                         {
-                            puppetutils::TrySkillUP((CAutomatonEntity*)PTarget, xi::SkillType::AutomatonMelee, GetMLevel());
+                            puppetutils::TrySkillUP(static_cast<CAutomatonEntity*>(PTarget), xi::SkillType::AutomatonMelee, GetMLevel());
                         }
                     }
                 }
@@ -3821,11 +3856,11 @@ bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
                 }
             }
 
-            if (PTarget->objtype == TYPE_PC)
+            if (auto* PChar = dynamic_cast<CCharEntity*>(PTarget))
             {
                 if (!attack.IsCountered() && !attack.IsParried())
                 {
-                    charutils::TrySkillUP((CCharEntity*)PTarget, xi::SkillType::Evasion, GetMLevel());
+                    charutils::TrySkillUP(PChar, xi::SkillType::Evasion, GetMLevel());
                 }
             }
         }
@@ -3860,7 +3895,7 @@ bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
             // Handle addtl effects/enspells only if the target is not already dead
             if (PTarget->GetHPP() > 0)
             {
-                battleutils::HandleEnspell(this, PTarget, &actionResult, attack.IsFirstSwing(), (CItemWeapon*)this->m_Weapons[attack.GetWeaponSlot()], attack.GetDamage(), attack);
+                battleutils::HandleEnspell(this, PTarget, &actionResult, attack.IsFirstSwing(), static_cast<CItemWeapon*>(this->m_Weapons[attack.GetWeaponSlot()]), attack.GetDamage(), attack);
             }
             battleutils::HandleSpikesDamage(this, PTarget, &actionResult, attack.GetDamage());
         }
@@ -3907,6 +3942,12 @@ bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
                     }
                 }
             }
+        }
+
+        if (attack.IsFirstSwing())
+        {
+            StatusEffectContainer->DelStatusEffectSilent(xi::StatusEffect::SneakAttack);
+            StatusEffectContainer->DelStatusEffectSilent(xi::StatusEffect::TrickAttack);
         }
 
         attackRound.DeleteAttackSwing();
@@ -3977,7 +4018,7 @@ void CBattleEntity::SetBattleStartTime(timer::time_point time)
     m_battleStartTime = time;
 }
 
-timer::duration CBattleEntity::GetBattleTime()
+auto CBattleEntity::GetBattleTime() -> timer::duration
 {
     return timer::now() - m_battleStartTime;
 }
@@ -3987,7 +4028,7 @@ void CBattleEntity::setBattleID(uint16 battleID)
     m_battleID = battleID;
 }
 
-uint16 CBattleEntity::getBattleID()
+auto CBattleEntity::getBattleID() const -> uint16
 {
     return m_battleID;
 }
@@ -4005,7 +4046,7 @@ void CBattleEntity::PostTick()
     }
 }
 
-bool CBattleEntity::hasEnmityEXPENSIVE() const
+auto CBattleEntity::hasEnmityEXPENSIVE() const -> bool
 {
     // TODO: This check seems to always fail for pets?
     if (PNotorietyContainer->hasEnmity())

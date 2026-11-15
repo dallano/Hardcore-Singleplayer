@@ -30,6 +30,7 @@
 #include "job_points.h"
 #include "latent_effect_container.h"
 #include "lua/luautils.h"
+#include "packets/c2s/validation.h"
 #include "packets/char_status.h"
 #include "packets/char_sync.h"
 #include "packets/s2c/0x01b_job_info.h"
@@ -44,23 +45,26 @@
 #include "utils/blueutils.h"
 #include "utils/charutils.h"
 #include "utils/puppetutils.h"
+#include "zone.h"
 
 auto GP_CLI_COMMAND_MYROOM_JOB::validate(MapSession* PSession, const CCharEntity* PChar) const -> PacketValidationResult
 {
     auto pv = PacketValidator(PChar)
-                  .blockedBy({ BlockedState::InEvent })
+                  .blockedBy({ BlockedState::InEvent, BlockedState::Monstrosity })
                   .mustEqual(PChar->loc.zone->CanUseMisc(xi::ZoneMisc::Mogmenu) || PChar->m_moghouseID == PChar->id, true, "Player not in MH or zone with Moogle.");
 
     if (this->MainJobIndex)
     {
         pv.range("MainJobIndex", this->MainJobIndex, 0x01, MAX_JOBTYPE - 1)
-            .mustEqual((PChar->jobs.unlocked & (1 << this->MainJobIndex)) != 0, true, "Main job not unlocked");
+            .mustEqual((PChar->jobs.unlocked & (1 << this->MainJobIndex)) != 0, true, "Main job not unlocked")
+            .mustEqual(this->MainJobIndex != static_cast<uint8>(xi::Job::MON), true, "MON is only entered through the Feretory");
     }
 
     if (this->SupportJobIndex)
     {
         pv.range("SupportJobIndex", this->SupportJobIndex, 0x00, MAX_JOBTYPE - 1)
-            .mustEqual((PChar->jobs.unlocked & (1 << this->SupportJobIndex)) != 0, true, "Support job not unlocked");
+            .mustEqual((PChar->jobs.unlocked & (1 << this->SupportJobIndex)) != 0, true, "Support job not unlocked")
+            .mustEqual(this->SupportJobIndex != static_cast<uint8>(xi::Job::MON), true, "MON is never a support job");
     }
 
     return pv;
@@ -74,11 +78,13 @@ void GP_CLI_COMMAND_MYROOM_JOB::process(MapSession* PSession, CCharEntity* PChar
 
     const bool changingMainJob = this->MainJobIndex > 0x00;
 
+    // Always save gear
+    charutils::SaveJobChangeGear(PChar);
+
     if (changingMainJob)
     {
         PChar->resetPetZoningInfo();
 
-        charutils::SaveJobChangeGear(PChar);
         charutils::RemoveAllEquipment(PChar);
         PChar->SetMJob(this->MainJobIndex);
 
@@ -154,7 +160,11 @@ void GP_CLI_COMMAND_MYROOM_JOB::process(MapSession* PSession, CCharEntity* PChar
     PChar->PRecastContainer->ChangeJob();
     charutils::BuildingCharAbilityTable(PChar);
     charutils::BuildingCharWeaponSkills(PChar);
-    charutils::LoadJobChangeGear(PChar);
+
+    if (changingMainJob)
+    {
+        charutils::LoadJobChangeGear(PChar);
+    }
 
     // If the player has a teleport effect and they change jobs, cancel the teleport/warps you
     // Retail does cancel your teleport/warp if you change subs if someone else ports/warps

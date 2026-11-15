@@ -51,8 +51,6 @@ CStatusEffect::CStatusEffect(xi::StatusEffect id, uint16 icon, uint16 power, tim
     modList_.reserve(8);
 }
 
-CStatusEffect::~CStatusEffect() = default;
-
 auto CStatusEffect::modList() -> std::vector<CModifier>&
 {
     return modList_;
@@ -80,9 +78,9 @@ auto CStatusEffect::SetOwner(CBattleEntity* owner) -> void
 
 auto CStatusEffect::MarkPersistDirty() const -> void
 {
-    if (owner_ != nullptr && owner_->objtype == TYPE_PC)
+    if (auto* PChar = dynamic_cast<CCharEntity*>(owner_))
     {
-        static_cast<CCharEntity*>(owner_)->setPersist(CharPersist::Effects);
+        PChar->setPersist(CharPersist::Effects);
     }
 }
 

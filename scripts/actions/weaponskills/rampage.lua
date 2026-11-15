@@ -24,7 +24,6 @@ weaponskillObject.onUseWeaponSkill = function(player, target, wsID, tp, primary,
     if xi.settings.main.USE_ADOULIN_WEAPON_SKILL_CHANGES then
         params.ftpMod = { 1.0, 1.0, 1.0 }
         params.str_wsc = 0.5
-        params.critVaries = { 0.0, 0.20, 0.40 }
         params.multiHitfTP = true
     end
 

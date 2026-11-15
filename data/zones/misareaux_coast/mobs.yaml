@@ -190,6 +190,8 @@ templates:
         type: [scripted]
       stats:
         hp: 7600
+      mob_mods:
+        base_damage_multiplier: 150
 
   Bugard:
     id:            557
@@ -210,6 +212,8 @@ templates:
         aggressive: true
       spawn:
         respawn: 300
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: common
@@ -774,6 +778,8 @@ templates:
         aggressive: true
       spawn:
         respawn: 300
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: very_common
@@ -825,7 +831,7 @@ templates:
     attributes:
       combat:
         skill: axe
-      jobs: [rng, war]
+      jobs: [rng, rng]
       render:
         look:
           type:  standard
@@ -1214,7 +1220,7 @@ templates:
         aggressive: true
         links:      true
       spawn:
-        type: [lottery]
+        respawn: 300
       stats:
         hp: 5550
     loot:
@@ -1245,6 +1251,8 @@ templates:
         respawn: 300
     loot:
       drops:
+        - chance: uncommon
+          item:   bulb_of_misareaux_garlic
         - chance: rare
           item:   tavnazian_sheep_liver
       steal: [bulb_of_misareaux_garlic, silver_beastcoin] # audit needed
@@ -1301,6 +1309,9 @@ templates:
       spawn:
         respawn: 300
     loot:
+      drops:
+        - chance: uncommon
+          item:   bulb_of_misareaux_garlic
       steal: [bulb_of_misareaux_garlic, silver_beastcoin] # audit needed
       despoil:
         strip_of_meat_jerky:    0
@@ -1357,6 +1368,9 @@ templates:
       spawn:
         respawn: 300
     loot:
+      drops:
+        - chance: uncommon
+          item:   bulb_of_misareaux_garlic
       steal: [bulb_of_misareaux_garlic, silver_beastcoin] # audit needed
       despoil:
         strip_of_meat_jerky:    0
@@ -1385,6 +1399,8 @@ templates:
         links:      true
       spawn:
         respawn: 300
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: common
@@ -2694,7 +2710,7 @@ spawns:
     region:   nw_218
     level:    [41, 44]
   16879839:
-    template: Diatryma_MC
+    template: Diatryma_MC # Needs captures
     script:   Diatryma
     region:   nw_223
     level:    [47, 51]
@@ -2730,7 +2746,7 @@ spawns:
     region:   nw_230
     level:    [45, 49]
   16879847:
-    template: Okyupete
+    template: Okyupete # Needs captures
     region:   nw_223
     level:    [57, 60]
   16879848:
@@ -3103,3 +3119,6 @@ slots:
   - members:
       16879870: {} # Bigclaw
       16879871: {} # Makara
+  - members:
+      16879839: {}                           # Diatryma, Needs captures
+      16879847: {chance: 15, cooldown: 3600} # Okyupete, Needs captures

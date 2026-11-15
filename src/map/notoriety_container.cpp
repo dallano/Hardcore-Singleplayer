@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2022 LandSandBoat Dev Teams
@@ -29,14 +29,14 @@ CNotorietyContainer::CNotorietyContainer(CBattleEntity* owner)
 {
 }
 
-std::set<CBattleEntity*>::iterator CNotorietyContainer::begin()
+auto CNotorietyContainer::begin() -> std::set<CBattleEntity*>::iterator
 {
     TracyZoneScoped;
 
     return m_Lookup.begin();
 }
 
-std::set<CBattleEntity*>::iterator CNotorietyContainer::end()
+auto CNotorietyContainer::end() -> std::set<CBattleEntity*>::iterator
 {
     TracyZoneScoped;
 
@@ -67,7 +67,7 @@ void CNotorietyContainer::remove(CBattleEntity* entity)
     }
 }
 
-bool CNotorietyContainer::hasEnmity()
+auto CNotorietyContainer::hasEnmity() -> bool
 {
     TracyZoneScoped;
 
@@ -80,7 +80,7 @@ bool CNotorietyContainer::hasEnmity()
             if (auto* mob = dynamic_cast<CMobEntity*>(entry))
             {
                 EnmityList_t* mobEnmityList   = mob->PEnmityContainer->GetEnmityList();
-                bool          notOnEnmityList = mobEnmityList->find(static_cast<uint16>(m_POwner->id)) == mobEnmityList->end();
+                const auto    notOnEnmityList = mobEnmityList->find(m_POwner->id) == mobEnmityList->end();
                 if ((mob->isAlive() && notOnEnmityList) || mob->isDead())
                 {
                     toRemove.emplace_back(entry);
@@ -97,7 +97,7 @@ bool CNotorietyContainer::hasEnmity()
     return !m_Lookup.empty();
 }
 
-std::size_t CNotorietyContainer::size()
+auto CNotorietyContainer::size() -> std::size_t
 {
     TracyZoneScoped;
 

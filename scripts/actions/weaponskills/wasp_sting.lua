@@ -28,8 +28,8 @@ weaponskillObject.onUseWeaponSkill = function(player, target, wsID, tp, primary,
     -- Handle status effect
     local effectId      = xi.effect.POISON
     local actionElement = xi.element.WATER
-    local power         = 2 -- (Phalanx) Default: 1
-    local duration      = math.floor((75 + 15 * tp / 1000) * applyResistanceAddEffect(player, target, actionElement, 0))
+    local power         = 2
+    local duration      = math.floor(xi.weaponskills.fTP(tp, { 90, 112.5, 135 }) * applyResistanceAddEffect(player, target, actionElement, 0)) -- DAT, but BG and FFO say 105 at 2000 TP
     xi.weaponskills.handleWeaponskillEffect(player, target, effectId, actionElement, damage, power, duration)
 
     return tpHits, extraHits, criticalHit, damage

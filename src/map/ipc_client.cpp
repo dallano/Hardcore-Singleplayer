@@ -32,6 +32,7 @@
 #include "conquest_system.h"
 #include "linkshell.h"
 #include "map_networking.h"
+#include "monstrosity.h"
 #include "party.h"
 #include "status_effect_container.h"
 #include "unitychat.h"
@@ -46,6 +47,7 @@
 #include "packets/s2c/0x053_systemmes.h"
 #include "packets/s2c/0x0cc_linkshell_message.h"
 #include "packets/s2c/0x0dc_group_solicit_req.h"
+#include "packets/s2c/0x11d_partyreq.h"
 
 #include "gmcall_container.h"
 #include "items/item_linkshell.h"
@@ -448,6 +450,7 @@ void IPCClient::handleMessage_PartyInvite(const IPP& ipp, const ipc::PartyInvite
         if (PInvitee->isDead() ||
             jailutils::InPrison(PInvitee) ||
             PInvitee->InvitePending.entity.UniqueNo != 0 ||
+            !monstrosity::CanParty(PInvitee) ||
             (PInvitee->PParty && message.inviteType == PartyKind::Party) ||
             (message.inviteType == PartyKind::Alliance && (!PInvitee->PParty || PInvitee->PParty->GetLeader() != PInvitee || (PInvitee->PParty && PInvitee->PParty->m_PAlliance))))
         {
@@ -507,6 +510,14 @@ void IPCClient::handleMessage_PartyInviteResponse(const IPP& ipp, const ipc::Par
         if (message.inviteAnswer == 0)
         {
             PInviter->pushPacket<GP_SERV_COMMAND_MESSAGE>(PInviter, 0, 0, MsgStd::InvitationDeclined);
+        }
+        else if (!monstrosity::CanParty(PInviter))
+        {
+            // The inviter became a Monipulator while the invite was pending.
+            message::send(ipc::MessageStandard{
+                .recipientId = message.inviteeId,
+                .message     = MsgStd::CannotBeProcessed,
+            });
         }
         else
         {
@@ -578,6 +589,22 @@ void IPCClient::handleMessage_PartyInviteResponse(const IPP& ipp, const ipc::Par
                 }
             }
         }
+    }
+}
+
+void IPCClient::handleMessage_PartyRequest(const IPP& ipp, const ipc::PartyRequest& message)
+{
+    TracyZoneScoped;
+
+    if (CCharEntity* PRecipient = zoneutils::GetChar(message.recipientId))
+    {
+        uint16 targid = 0;
+        if (PRecipient->getZone() == message.requesterZoneId)
+        {
+            targid = message.requesterTargId;
+        }
+
+        PRecipient->pushPacket<GP_SERV_COMMAND_PARTYREQ>(message.requesterId, targid, message.requesterName, message.requesterRace, static_cast<GP_SERV_COMMAND_PARTYREQ_STATUS>(message.kind));
     }
 }
 
@@ -702,7 +729,7 @@ void IPCClient::handleMessage_MessageStandard(const IPP& ipp, const ipc::Message
     {
         // TODO: Exchange the packet struct over IPC to avoid having to match one-offs.
         // This matches messages with just a string parameter.
-        if (message.string2.size() > 0 && message.param0 == 0 && message.param1 == 0)
+        if (!message.string2.empty() && message.param0 == 0 && message.param1 == 0)
         {
             PChar->pushPacket(std::make_unique<GP_SERV_COMMAND_MESSAGE>(message.string2, message.message));
         }
@@ -741,7 +768,7 @@ void IPCClient::handleMessage_LinkshellRemove(const IPP& ipp, const ipc::Linkshe
 
     if (PChar && PChar->PLinkshell1 && PChar->PLinkshell1->getID() == message.linkshellId)
     {
-        CItemLinkshell* targetLS = (CItemLinkshell*)PChar->getEquip(SLOT_LINK1);
+        CItemLinkshell* targetLS = PChar->getLinkshell(SLOT_LINK1);
         if (targetLS && (message.requesterRank == LSTYPE_LINKSHELL || (message.requesterRank == LSTYPE_PEARLSACK && targetLS->GetLSType() == LSTYPE_LINKPEARL)))
         {
             PChar->PLinkshell1->RemoveMemberByName(message.victimName, message.requesterRank);
@@ -749,7 +776,7 @@ void IPCClient::handleMessage_LinkshellRemove(const IPP& ipp, const ipc::Linkshe
     }
     else if (PChar && PChar->PLinkshell2 && PChar->PLinkshell2->getID() == message.linkshellId)
     {
-        CItemLinkshell* targetLS = (CItemLinkshell*)PChar->getEquip(SLOT_LINK2);
+        CItemLinkshell* targetLS = PChar->getLinkshell(SLOT_LINK2);
         if (targetLS && (message.requesterRank == LSTYPE_LINKSHELL || (message.requesterRank == LSTYPE_PEARLSACK && targetLS->GetLSType() == LSTYPE_LINKPEARL)))
         {
             PChar->PLinkshell2->RemoveMemberByName(message.victimName, message.requesterRank);
@@ -785,31 +812,7 @@ void IPCClient::handleMessage_KillSession(const IPP& ipp, const ipc::KillSession
 {
     TracyZoneScoped;
 
-    if (auto sessionToDelete = networking_.sessions().getSessionByCharId(message.victimId))
-    {
-        if (sessionToDelete->blowfish.status == BLOWFISH_PENDING_ZONE)
-        {
-            ShowDebugFmt("Closing session of charid {} on request of other process", message.victimId);
-            networking_.sessions().destroySession(sessionToDelete);
-        }
-        else
-        {
-            ShowDebugFmt("KillSession for charid {} not needed", message.victimId);
-        }
-    }
-
-    if (auto sessionToDelete = networking_.sessions().getPendingSessionByCharId(message.victimId))
-    {
-        if (sessionToDelete->blowfish.status == BLOWFISH_PENDING_ZONE)
-        {
-            ShowDebugFmt("Closing pending session of charid {} on request of other process", message.victimId);
-            networking_.sessions().destroySession(sessionToDelete);
-        }
-        else
-        {
-            // ShowDebugFmt("KillSession for charid {} not needed", message.victimId); // noisy
-        }
-    }
+    networking_.sessions().releaseCharacter(message.victimId);
 }
 
 void IPCClient::handleMessage_ConquestEvent(const IPP& ipp, const ipc::ConquestEvent& message)
@@ -875,7 +878,8 @@ void IPCClient::handleMessage_EntityInformationRequest(const IPP& ipp, const ipc
 
         const bool shouldWarp = message.warp && isSpawned;
 
-        const auto moghouseId = PEntity->objtype == TYPE_PC ? static_cast<CCharEntity*>(PEntity)->m_moghouseID : 0;
+        const auto* PChar      = dynamic_cast<const CCharEntity*>(PEntity);
+        const auto  moghouseId = PChar ? PChar->m_moghouseID : 0;
 
         message::send(ipc::EntityInformationResponse{
             .requesterId = message.requesterId,

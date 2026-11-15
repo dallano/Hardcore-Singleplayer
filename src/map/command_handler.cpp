@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -33,10 +33,8 @@
 
 #include <algorithm>
 #include <charconv>
-#include <iostream>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -118,10 +116,10 @@ auto CCommandHandler::call(Scheduler& scheduler, sol::state& lua, CCharEntity* c
     if (auditLevel <= permission && auditLevel > 0)
     {
         scheduler.postToWorkerThread(
-            [name = PChar->name, cmd = cmdName, cmdlinestr = autotranslate::replaceBytes(commandline)]() mutable
+            [name = PChar->name, cmd = cmdName, commandline]()
             {
-                const auto query = "INSERT into audit_gm (date_time, gm_name, command, full_string) VALUES(CURRENT_TIMESTAMP(3), ?, ?, ?)";
-                if (!db::preparedStmt(query, db::escapeString(name), db::escapeString(cmd), db::escapeString(cmdlinestr)))
+                constexpr auto query = db::Query("INSERT into audit_gm (date_time, gm_name, command, full_string) VALUES(CURRENT_TIMESTAMP(3), ?, ?, ?)");
+                if (!db::preparedStmt(query, name, cmd, autotranslate::replaceBytes(commandline)))
                 {
                     ShowError("cmdhandler::call: Failed to log GM command.");
                 }

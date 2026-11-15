@@ -112,6 +112,8 @@ templates:
         respawn: 600
       stats:
         hp: 500
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: always
@@ -159,6 +161,8 @@ templates:
         type: [lottery]
       stats:
         hp: 20500
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: always
@@ -923,6 +927,8 @@ templates:
         type: [lottery]
       stats:
         hp: 1930
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: always
@@ -1625,6 +1631,8 @@ templates:
         respawn: 3600
       stats:
         hp: 18510
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: uncommon
@@ -1716,7 +1724,7 @@ templates:
         aggressive: true
         links:      true
       spawn:
-        type: [lottery]
+        respawn: 300
       stats:
         hp: 550
     loot:
@@ -4424,3 +4432,6 @@ slots:
   - members:
       17195464: {} # Orcish_Mesmerizer
       17195467: {} # Skeleton_Sorcerer
+  - members:
+      17195258: {}                           # Poison_Funguar
+      17195259: {chance: 15, cooldown: 3600} # Tumbling_Truffle

@@ -16,6 +16,7 @@ end
 xi.server.onTimeServerTick = function()
     xi.chocobo.onTimeServerTick()
     xi.dragon.spawnHandler()
+    xi.rentalChocobo.onTimeServerTick()
 end
 
 -- Message for use with SmallPacket0x04B

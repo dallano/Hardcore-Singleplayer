@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -20,7 +20,7 @@
 */
 
 #include "common/logging.h"
-#include "enums/item_state.h"
+#include "data/enums/item_state.h"
 #include "items/item_access.h"
 #include "items/transactions/item_claim.h"
 #include "items/transactions/npc_trade.h"
@@ -33,9 +33,10 @@
 #include <fmt/ranges.h>
 
 #include <common/database.h>
-#include <common/types/hash_map.h>
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 
 #include "map_constants.h"
@@ -76,6 +77,8 @@
 #include "ability.h"
 #include "alliance.h"
 #include "conquest_system.h"
+#include "data/datasets/experience/dataset.h"
+#include "data/datasets/monstrosity/dataset.h"
 #include "data/enums/mob_mod.h"
 #include "grades.h"
 #include "ipc_client.h"
@@ -84,6 +87,7 @@
 #include "latent_effect_container.h"
 #include "linkshell.h"
 #include "map_networking.h"
+#include "monstrosity.h"
 #include "nominate_manager.h"
 #include "recast_container.h"
 #include "roe.h"
@@ -94,6 +98,7 @@
 #include "treasure_pool.h"
 #include "unitychat.h"
 #include "universal_container.h"
+#include "utils/dataset_loader.h"
 #include "weapon_skill.h"
 #include "zone.h"
 
@@ -104,6 +109,7 @@
 
 #include "battleutils.h"
 #include "blueutils.h"
+#include "char_points_queries.h"
 #include "charutils.h"
 #include "enums/item_lockflg.h"
 #include "items/transactions/player_trade.h"
@@ -118,6 +124,8 @@
 #include "zoneutils.h"
 
 #include "data/enums/key_item.h"
+#include "enums/mission_log.h"
+#include "enums/msg_basic.h"
 #include "enums/quest_log.h"
 #include "items/item_furnishing.h"
 #include "items/item_linkshell.h"
@@ -145,10 +153,12 @@
  *                                                                       *
  ************************************************************************/
 
+namespace
+{
+
 // Number of rows in the exp table
-static constexpr int32                               ExpTableRowCount = 60;
+constexpr int32                                      ExpTableRowCount = 60;
 std::array<std::array<uint16, 20>, ExpTableRowCount> g_ExpTable;
-std::array<uint16, 100>                              g_ExpPerLevel;
 
 std::vector<std::pair<uint16, EMobDifficulty>> ExpToDifficultyTable = {};
 // Eventually loaded as something like...
@@ -167,9 +177,6 @@ std::pair<uint16, uint8> IncrediblyEasyPreyCheck = { 1, 56 };
 // { EXP value, mob level }
 // { 1, 56 }
 // Must gain more than 1 exp but less than the lowest of ExpToDifficultyTable and greater than or equal to mob level
-
-namespace
-{
 
 // Key items granting an increase to the rate of skillups
 const std::set skillupIncreaseKeyItems = {
@@ -192,13 +199,28 @@ const std::set traverserStoneReductionKeyItems = {
     xi::KeyItem::IvoryAbyssiteOfCelerity
 };
 
-struct CharPointsQueries
+auto experience() -> const xi::data::Experience&
 {
-    std::string select;
-    std::string update;
-};
+    static const auto data = xi::data::loadDataset<xi::data::datasets::experience::Dataset>();
+    return data;
+}
 
-HashMap<std::string, CharPointsQueries> charPointsQueries;
+auto findCharPointsQueries(const std::string_view type) -> const charutils::CharPointsQueries*
+{
+    const auto it = std::ranges::find_if(
+        charutils::charPointsQueries,
+        [&](const charutils::CharPointsQueries& queries)
+        {
+            return queries.column.name == type;
+        });
+
+    if (it == charutils::charPointsQueries.end())
+    {
+        return nullptr;
+    }
+
+    return &*it;
+}
 
 } // namespace
 
@@ -226,14 +248,13 @@ void CalculateStats(CCharEntity* PChar)
         sjob = xi::Job::WAR;
     }
 
-    // NOTE: Monstrosity (MON) is treated as its own job, but each species is it's own
-    //     : combination of main/sub job for stats, traits and abilities.
     if (PChar->m_PMonstrosity != nullptr)
     {
-        mjob = PChar->m_PMonstrosity->MainJob;
-        sjob = PChar->m_PMonstrosity->SubJob;
-        mlvl = PChar->m_PMonstrosity->levels[PChar->m_PMonstrosity->MonstrosityId];
-        slvl = mlvl;
+        const auto species = monstrosity::GetSpeciesJobs(PChar);
+        mjob               = species.mainJob;
+        sjob               = species.subJob;
+        mlvl               = species.level;
+        slvl               = species.level;
     }
 
     uint8 race = 0; // Hume
@@ -284,6 +305,11 @@ void CalculateStats(CCharEntity* PChar)
         // Value output
         ref<uint16>(&PChar->stats, counter) = static_cast<uint16>(baseStat + meritBonus);
         counter += 2;
+    }
+
+    if (PChar->m_PMonstrosity != nullptr)
+    {
+        monstrosity::CalculateStats(PChar);
     }
 }
 
@@ -377,7 +403,7 @@ auto LoadFromCharsSQL(CCharEntity* PChar) -> void
         PChar->profile.home_point.p.y         = rset->get<float>("home_y");
         PChar->profile.home_point.p.z         = rset->get<float>("home_z");
 
-        PChar->profile.nation = rset->get<uint8>("nation");
+        PChar->profile.nation = rset->get<xi::Nation>("nation");
 
         db::extractFromBlob(rset, "quests", PChar->m_questLog);
         db::extractFromBlob(rset, "keyitems", PChar->keys);
@@ -534,33 +560,7 @@ auto LoadFromCharLookSQL(CCharEntity* PChar) -> void
         std::memcpy(&PChar->mainlook, &PChar->look, sizeof(PChar->look));
     }
 
-    // Model size doesn't matter here per caps, only race
-    // From the packets, size is 4/3/8 as integer
-    // For distance purposes, these are divided by 10
-    switch (static_cast<CharRace>(PChar->look.race))
-    {
-        case CharRace::HumeMale:
-        case CharRace::HumeFemale:
-            PChar->modelHitboxSize = 4.0f / 10.0f;
-            break;
-        case CharRace::ElvaanMale:
-        case CharRace::ElvaanFemale:
-            PChar->modelHitboxSize = 4.0f / 10.0f;
-            break;
-        case CharRace::TarutaruMale:
-        case CharRace::TarutaruFemale:
-            PChar->modelHitboxSize = 3.0f / 10.0f;
-            break;
-        case CharRace::Mithra:
-            PChar->modelHitboxSize = 4.0f / 10.0f;
-            break;
-        case CharRace::Galka:
-            PChar->modelHitboxSize = 8.0f / 10.0f;
-            break;
-        default:
-            PChar->modelHitboxSize = 4.0f / 10.0f;
-            break;
-    }
+    charutils::SetRaceHitbox(PChar);
 }
 
 auto LoadFromCharStyleSQL(CCharEntity* PChar) -> void
@@ -581,7 +581,7 @@ auto LoadFromCharStyleSQL(CCharEntity* PChar) -> void
 
 auto LoadFromCharJobsSQL(CCharEntity* PChar) -> void
 {
-    const auto rset = db::preparedStmt("SELECT unlocked, genkai, war, mnk, whm, blm, rdm, thf, pld, drk, bst, brd, rng, sam, nin, drg, smn, blu, cor, pup, dnc, sch, geo, run "
+    const auto rset = db::preparedStmt("SELECT unlocked, genkai, war, mnk, whm, blm, rdm, thf, pld, drk, bst, brd, rng, sam, nin, drg, smn, blu, cor, pup, dnc, sch, geo, run, mon "
                                        "FROM char_jobs "
                                        "WHERE charid = ?",
                                        PChar->id);
@@ -612,6 +612,7 @@ auto LoadFromCharJobsSQL(CCharEntity* PChar) -> void
         PChar->jobs.job[static_cast<uint8>(xi::Job::SCH)] = rset->get<uint8>("sch");
         PChar->jobs.job[static_cast<uint8>(xi::Job::GEO)] = rset->get<uint8>("geo");
         PChar->jobs.job[static_cast<uint8>(xi::Job::RUN)] = rset->get<uint8>("run");
+        PChar->jobs.job[static_cast<uint8>(xi::Job::MON)] = rset->get<uint8>("mon");
     }
 }
 
@@ -620,7 +621,7 @@ auto LoadFromCharExpSQL(CCharEntity* PChar) -> CharExpRow
     uint8  meritPoints = 0;
     uint16 limitPoints = 0;
 
-    const auto rset = db::preparedStmt("SELECT mode, war, mnk, whm, blm, rdm, thf, pld, drk, bst, brd, rng, sam, nin, drg, smn, blu, cor, pup, dnc, sch, geo, run, merits, limits "
+    const auto rset = db::preparedStmt("SELECT mode, war, mnk, whm, blm, rdm, thf, pld, drk, bst, brd, rng, sam, nin, drg, smn, blu, cor, pup, dnc, sch, geo, run, mon, merits, limits "
                                        "FROM char_exp "
                                        "WHERE charid = ?",
                                        PChar->id);
@@ -650,6 +651,7 @@ auto LoadFromCharExpSQL(CCharEntity* PChar) -> CharExpRow
         PChar->jobs.exp[static_cast<uint8>(xi::Job::SCH)] = rset->get<uint16>("sch");
         PChar->jobs.exp[static_cast<uint8>(xi::Job::GEO)] = rset->get<uint16>("geo");
         PChar->jobs.exp[static_cast<uint8>(xi::Job::RUN)] = rset->get<uint16>("run");
+        PChar->jobs.exp[static_cast<uint8>(xi::Job::MON)] = rset->get<uint16>("mon");
 
         meritPoints = rset->get<uint8>("merits");
         limitPoints = rset->get<uint16>("limits");
@@ -735,7 +737,7 @@ auto LoadFromCharRecastSQL(CCharEntity* PChar) -> void
             }
             if (now < cast_time + recast)
             {
-                PChar->PRecastContainer->Load(RECAST_ABILITY, rset->get<Recast>("id"), (cast_time + recast - now), chargeTime, maxCharges);
+                PChar->PRecastContainer->Load(xi::RecastType::Ability, rset->get<xi::Recast>("id"), (cast_time + recast - now), chargeTime, maxCharges);
             }
         }
     }
@@ -1030,7 +1032,7 @@ void LoadInventory(CCharEntity* PChar)
 
                 db::extractFromBlob(rset, "extra", PItem->m_extra);
 
-                if (PItem->getCharPrice() != 0 && !xi::items::mark(PItem.get(), ItemState::Bazaar))
+                if (PItem->getCharPrice() != 0 && !xi::items::mark(PItem.get(), xi::ItemState::Bazaar))
                 {
                     ShowWarningFmt("LoadInventory: could not mark bazaar item {} for {}, taking it off display", PItem->getID(), PChar->getName());
 
@@ -1047,7 +1049,7 @@ void LoadInventory(CCharEntity* PChar)
                     }
                     PItem->setSignature(rset->get<std::string>("signature"));
                 }
-                else if (PItem->hasFlag(ItemFlag::Inscribable))
+                else if (PItem->hasFlag(xi::ItemFlag::Inscribable))
                 {
                     PItem->setSignature(rset->get<std::string>("signature"));
                 }
@@ -1067,7 +1069,7 @@ void LoadInventory(CCharEntity* PChar)
                     auto* PFurnishing = static_cast<CItemFurnishing*>(PItem.get());
                     if (PFurnishing->isInstalled())
                     {
-                        if (xi::items::mark(PFurnishing, ItemState::PlacedFurniture))
+                        if (xi::items::mark(PFurnishing, xi::ItemState::PlacedFurniture))
                         {
                             PChar->getStorage(LOC_STORAGE)->AddBuff(PFurnishing->getStorage());
                         }
@@ -1105,9 +1107,9 @@ void LoadInventory(CCharEntity* PChar)
                     for (uint8 j = 0; j < 4; ++j)
                     {
                         // found a match, apply the augment
-                        if (((CItemEquipment*)PItem)->getAugment(j) != 0)
+                        if (static_cast<CItemEquipment*>(PItem)->getAugment(j) != 0)
                         {
-                            ((CItemEquipment*)PItem)->ApplyAugment(j);
+                            static_cast<CItemEquipment*>(PItem)->ApplyAugment(j);
                         }
                     }
                 }
@@ -1170,11 +1172,11 @@ void LoadEquip(CCharEntity* PChar)
 
                     if (equipSlotId == SLOT_LINK1)
                     {
-                        PLinkshell1 = (CItemLinkshell*)PItem;
+                        PLinkshell1 = static_cast<CItemLinkshell*>(PItem);
                     }
                     else if (equipSlotId == SLOT_LINK2)
                     {
-                        PLinkshell2 = (CItemLinkshell*)PItem;
+                        PLinkshell2 = static_cast<CItemLinkshell*>(PItem);
                     }
                 }
             }
@@ -1242,6 +1244,24 @@ void LoadEquip(CCharEntity* PChar)
  *                                                                       *
  ************************************************************************/
 
+// Only race sets the hitbox, not model size.
+void SetRaceHitbox(CCharEntity* PChar)
+{
+    PChar->modelHitboxSize = [&]
+    {
+        switch (static_cast<CharRace>(PChar->look.race))
+        {
+            case CharRace::TarutaruMale:
+            case CharRace::TarutaruFemale:
+                return 3.0f / 10.0f;
+            case CharRace::Galka:
+                return 8.0f / 10.0f;
+            default:
+                return 4.0f / 10.0f;
+        }
+    }();
+}
+
 void SendQuestMissionLog(CCharEntity* PChar)
 {
     // Actual verified retail order.
@@ -1251,7 +1271,7 @@ void SendQuestMissionLog(CCharEntity* PChar)
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Jeuno);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::OtherAreas);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Outlands);
-    PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrghan);
+    PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrhgan);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::CrystalWar);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Sandoria);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Bastok);
@@ -1259,7 +1279,7 @@ void SendQuestMissionLog(CCharEntity* PChar)
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Jeuno);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::OtherAreas);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Outlands);
-    PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::AhtUrghan);
+    PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::AhtUrhgan);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::CrystalWar);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, MissionComplete::Nations);
     PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, MissionComplete::ToAU_WoTG);
@@ -1292,13 +1312,13 @@ void SendPartialMissionLog(CCharEntity* PChar, const MissionLog log, const bool 
         case MissionLog::WoTG:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, MissionComplete::ToAU_WoTG)
-                      : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrghan);
+                      : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrhgan);
             break;
         }
         case MissionLog::Assault:
         {
-            completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::AhtUrghan)
-                      : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrghan);
+            completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::AhtUrhgan)
+                      : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrhgan);
             break;
         }
         case MissionLog::Campaign:
@@ -1311,7 +1331,7 @@ void SendPartialMissionLog(CCharEntity* PChar, const MissionLog log, const bool 
             else
             {
                 // Not a typo...
-                PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrghan);
+                PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrhgan);
             }
             break;
         }
@@ -1329,74 +1349,78 @@ void SendPartialMissionLog(CCharEntity* PChar, const MissionLog log, const bool 
     }
 }
 
-void SendPartialQuestLog(CCharEntity* PChar, const QuestLog log, const bool completed)
+void SendPartialQuestLog(CCharEntity* PChar, const xi::QuestLog log, const bool completed)
 {
     switch (log)
     {
-        case QuestLog::Sandoria:
+        case xi::QuestLog::Sandoria:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Sandoria)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Sandoria);
             break;
         }
-        case QuestLog::Bastok:
+        case xi::QuestLog::Bastok:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Bastok)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Bastok);
             break;
         }
-        case QuestLog::Windurst:
+        case xi::QuestLog::Windurst:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Windurst)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Windurst);
             break;
         }
-        case QuestLog::Jeuno:
+        case xi::QuestLog::Jeuno:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Jeuno)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Jeuno);
             break;
         }
-        case QuestLog::OtherAreas:
+        case xi::QuestLog::OtherAreas:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::OtherAreas)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::OtherAreas);
             break;
         }
-        case QuestLog::Outlands:
+        case xi::QuestLog::Outlands:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Outlands)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Outlands);
             break;
         }
-        case QuestLog::AhtUrghan:
+        case xi::QuestLog::AhtUrhgan:
         {
-            completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::AhtUrghan)
-                      : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrghan);
+            completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::AhtUrhgan)
+                      : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::AhtUrhgan);
             break;
         }
-        case QuestLog::CrystalWar:
+        case xi::QuestLog::CrystalWar:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::CrystalWar)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::CrystalWar);
             break;
         }
-        case QuestLog::Abyssea:
+        case xi::QuestLog::Abyssea:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Abyssea)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Abyssea);
             break;
         }
-        case QuestLog::Adoulin:
+        case xi::QuestLog::Adoulin:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Adoulin)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Adoulin);
             break;
         }
-        case QuestLog::Coalition:
+        case xi::QuestLog::Coalition:
         {
             completed ? PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestComplete::Coalition)
                       : PChar->pushPacket<GP_SERV_COMMAND_MISSION::OTHER>(PChar, QuestOffer::Coalition);
+            break;
+        }
+        case xi::QuestLog::None:
+        {
             break;
         }
     }
@@ -1435,9 +1459,9 @@ void SendRecordsOfEminenceLog(CCharEntity* PChar)
 
 void SendKeyItems(CCharEntity* PChar)
 {
-    for (uint8 table = 0; table < PChar->keys.tables.size(); table++)
+    for (size_t table = 0; table < PChar->keys.tables.size(); table++)
     {
-        PChar->pushPacket<GP_SERV_COMMAND_SCENARIOITEM>(PChar, table);
+        PChar->pushPacket<GP_SERV_COMMAND_SCENARIOITEM>(PChar, static_cast<uint8>(table));
     }
 }
 
@@ -1449,8 +1473,38 @@ void SendKeyItems(CCharEntity* PChar)
 
 void SendInventory(CCharEntity* PChar)
 {
+    // Visitors get the owner's installed furniture instead of their own safes, compacted to slots 1..N of the same safe
+    CCharEntity* PVisitedOwner = nullptr;
+    if (PChar->inMogHouse(xi::MogHouse::Visiting))
+    {
+        PVisitedOwner = PChar->moghouse().host();
+    }
+
+    auto pushVisitedFurniture = [&](auto LocationID)
+    {
+        uint8 slotID         = 1;
+        auto* PFurnitureSafe = PVisitedOwner->getStorage(LocationID);
+        PFurnitureSafe->ForEachItem(
+            [&](CItem* PItem)
+            {
+                if (PItem->isType(ITEM_FURNISHING) && static_cast<CItemFurnishing*>(PItem)->isInstalled())
+                {
+                    PChar->pushPacket<GP_SERV_COMMAND_ITEM_ATTR>(PItem, LocationID, slotID++);
+                }
+            });
+
+        PChar->inventorySyncState().markSynced(LocationID);
+        PChar->pushPacket<GP_SERV_COMMAND_ITEM_SAME>(LocationID, PChar);
+    };
+
     auto pushContainer = [&](auto LocationID)
     {
+        if (PVisitedOwner && (LocationID == LOC_MOGSAFE || LocationID == LOC_MOGSAFE2))
+        {
+            pushVisitedFurniture(LocationID);
+            return;
+        }
+
         CItemContainer* container = PChar->getStorage(LocationID);
         if (container == nullptr)
         {
@@ -1490,21 +1544,17 @@ void SendInventory(CCharEntity* PChar)
         }
     }
 
-    CItem* PItem = PChar->getEquip(SLOT_LINK1);
-    if (PItem != nullptr)
+    CItem* PItem = PChar->getLinkshell(SLOT_LINK1);
+    if (const auto eloc1 = PChar->equipLocation(SLOT_LINK1); PItem != nullptr && eloc1)
     {
-        auto eloc1 = PChar->equipLocation(SLOT_LINK1);
-
         PChar->pushPacket<GP_SERV_COMMAND_ITEM_ATTR>(PItem, *eloc1);
         PChar->pushPacket<GP_SERV_COMMAND_ITEM_LIST>(PItem, ItemLockFlg::Linkshell);
         PChar->pushPacket<GP_SERV_COMMAND_GROUP_COMLINK>(PChar, 1);
     }
 
-    PItem = PChar->getEquip(SLOT_LINK2);
-    if (PItem != nullptr)
+    PItem = PChar->getLinkshell(SLOT_LINK2);
+    if (const auto eloc2 = PChar->equipLocation(SLOT_LINK2); PItem != nullptr && eloc2)
     {
-        auto eloc2 = PChar->equipLocation(SLOT_LINK2);
-
         PChar->pushPacket<GP_SERV_COMMAND_ITEM_ATTR>(PItem, *eloc2);
         PChar->pushPacket<GP_SERV_COMMAND_ITEM_LIST>(PItem, ItemLockFlg::Linkshell);
         PChar->pushPacket<GP_SERV_COMMAND_GROUP_COMLINK>(PChar, 2);
@@ -1588,9 +1638,11 @@ void SendUnityPackets(CCharEntity* PChar)
 // Send relevant 0x044 packets for extended job information (BLU spells, Automaton, Monstrosity)
 void SendExtendedJobPackets(CCharEntity* PChar)
 {
+    // A Monipulator is MON on both jobs, and retail describes each.
     if (PChar->m_PMonstrosity)
     {
-        PChar->pushPacket<GP_SERV_COMMAND_EXTENDED_JOB::MON>(PChar);
+        PChar->pushPacket<GP_SERV_COMMAND_EXTENDED_JOB::MON>(PChar, GP_SERV_COMMAND_EXTENDED_JOB::MON::IsSubJob::No);
+        PChar->pushPacket<GP_SERV_COMMAND_EXTENDED_JOB::MON>(PChar, GP_SERV_COMMAND_EXTENDED_JOB::MON::IsSubJob::Yes);
     }
     else
     {
@@ -1648,7 +1700,7 @@ void SendLocalPlayerPackets(CCharEntity* PChar)
  *                                                                       *
  ************************************************************************/
 
-bool HasItem(CCharEntity* PChar, uint16 ItemID, IncludeRecycleBin includeRecycleBin)
+auto HasItem(CCharEntity* PChar, uint16 ItemID, IncludeRecycleBin includeRecycleBin) -> bool
 {
     if (ItemID == 0)
     {
@@ -1669,7 +1721,7 @@ bool HasItem(CCharEntity* PChar, uint16 ItemID, IncludeRecycleBin includeRecycle
     return false;
 }
 
-uint32 getItemCount(CCharEntity* PChar, uint16 ItemID)
+auto getItemCount(CCharEntity* PChar, uint16 ItemID) -> uint32
 {
     if (ItemID == 0)
     {
@@ -1731,7 +1783,7 @@ void UpdateSubJob(CCharEntity* PChar)
  *                                                                       *
  ************************************************************************/
 
-uint8 MoveItem(CCharEntity* PChar, uint8 LocationID, uint8 SlotID, uint8 NewSlotID)
+auto MoveItem(CCharEntity* PChar, uint8 LocationID, uint8 SlotID, uint8 NewSlotID) -> uint8
 {
     CItemContainer* PItemContainer = PChar->getStorage(LocationID);
 
@@ -1823,8 +1875,8 @@ void UnequipItem(CCharEntity* PChar, uint8 equipSlotID, Recalculate recalculate,
     if ((PItem != nullptr) && PItem->isType(ITEM_EQUIPMENT))
     {
         // if removeSlotLookID is available it should be prioritized as it will encompass a larger set of slots
-        auto removeSlotLookID = ((CItemEquipment*)PItem)->getRemoveSlotLookId();
-        auto removeSlotID     = removeSlotLookID > 0 ? removeSlotLookID : ((CItemEquipment*)PItem)->getRemoveSlotId();
+        auto removeSlotLookID = static_cast<CItemEquipment*>(PItem)->getRemoveSlotLookId();
+        auto removeSlotID     = removeSlotLookID > 0 ? removeSlotLookID : static_cast<CItemEquipment*>(PItem)->getRemoveSlotId();
 
         // When unequipping an item, revert all associated look slots to either default or the item which is equipped
         for (auto i = 0u; i < sizeof(removeSlotID) * 8; ++i)
@@ -1866,7 +1918,7 @@ void UnequipItem(CCharEntity* PChar, uint8 equipSlotID, Recalculate recalculate,
         //      thought to be source of nin bug
         PChar->clearEquip(equipSlotID);
 
-        if (((CItemEquipment*)PItem)->getScriptType() & SCRIPT_EQUIP)
+        if (static_cast<CItemEquipment*>(PItem)->getScriptType() & SCRIPT_EQUIP)
         {
             PChar->m_EquipFlag = 0;
             for (uint8 i = 0; i < 16; ++i)
@@ -1882,7 +1934,7 @@ void UnequipItem(CCharEntity* PChar, uint8 equipSlotID, Recalculate recalculate,
 
         if (PItem->isSubType(ITEM_CHARGED))
         {
-            PChar->PRecastContainer->Del(RECAST_ITEM, static_cast<Recast>(PItem->getSlotID() << 8 | PItem->getLocationID())); // Also remove item from the Recast List no matter what bag its in
+            PChar->PRecastContainer->Del(xi::RecastType::Item, static_cast<xi::Recast>(PItem->getSlotID() << 8 | PItem->getLocationID())); // Also remove item from the xi::Recast List no matter what bag its in
         }
 
         if (equipSlotID == SLOT_SUB)
@@ -1894,9 +1946,9 @@ void UnequipItem(CCharEntity* PChar, uint8 equipSlotID, Recalculate recalculate,
             }
             PChar->m_dualWield = false;
         }
-        PChar->delEquipModifiers((CItemEquipment*)PItem, isDelevel);
-        PChar->PLatentEffectContainer->DelLatentEffects(((CItemEquipment*)PItem)->getReqLvl(), equipSlotID);
-        PChar->delPetModifiers(&((CItemEquipment*)PItem)->petModList);
+        PChar->delEquipModifiers(static_cast<CItemEquipment*>(PItem), isDelevel);
+        PChar->PLatentEffectContainer->DelLatentEffects(static_cast<CItemEquipment*>(PItem)->getReqLvl(), equipSlotID);
+        PChar->delPetModifiers(&static_cast<CItemEquipment*>(PItem)->petModList);
 
         switch (equipSlotID)
         {
@@ -1962,11 +2014,7 @@ void UnequipItem(CCharEntity* PChar, uint8 equipSlotID, Recalculate recalculate,
                 {
                     CItemEquipment* PSub = PChar->getEquip(SLOT_SUB);
 
-                    if (static_cast<CItemWeapon*>(PItem)->getSkillType() == xi::SkillType::HandToHand)
-                    {
-                        PChar->look.sub = 0;
-                    }
-                    else if (!PSub)
+                    if (static_cast<CItemWeapon*>(PItem)->getSkillType() == xi::SkillType::HandToHand || !PSub)
                     {
                         PChar->look.sub = 0;
                     }
@@ -2008,7 +2056,7 @@ void UnequipItem(CCharEntity* PChar, uint8 equipSlotID, Recalculate recalculate,
     }
 }
 
-bool hasSlotEquipped(CCharEntity* PChar, uint8 equipSlotID)
+auto hasSlotEquipped(CCharEntity* PChar, uint8 equipSlotID) -> bool
 {
     CItem* PItem = PChar->getEquip((SLOTTYPE)equipSlotID);
     return PItem != nullptr && PItem->isType(ITEM_EQUIPMENT);
@@ -2030,7 +2078,7 @@ void RemoveSub(CCharEntity* PChar)
  *                                                                       *
  ************************************************************************/
 
-bool EquipArmor(CCharEntity* PChar, uint8 slotID, uint8 equipSlotID, uint8 containerID)
+auto EquipArmor(CCharEntity* PChar, uint8 slotID, uint8 equipSlotID, uint8 containerID) -> bool
 {
     CItemEquipment* PItem = dynamic_cast<CItemEquipment*>(PChar->getStorage(containerID)->GetItem(slotID));
 
@@ -2149,7 +2197,7 @@ bool EquipArmor(CCharEntity* PChar, uint8 slotID, uint8 equipSlotID, uint8 conta
                     PChar->m_Weapons[SLOT_MAIN] = PItem;
                 }
                 PChar->look.main = PItem->getModelId();
-                UpdateWeaponStyle(PChar, equipSlotID, (CItemWeapon*)PItem);
+                UpdateWeaponStyle(PChar, equipSlotID, static_cast<CItemWeapon*>(PItem));
             }
             break;
             case SLOT_SUB:
@@ -2746,13 +2794,11 @@ void EmptyRecycleBin(CCharEntity* PChar)
 
     CItemContainer* recycleBin = PChar->getStorage(LOC_RECYCLEBIN);
 
-    for (uint8 slotID = 1; slotID <= recycleBin->GetSize(); ++slotID)
-    {
-        if (CItem* PItem = recycleBin->GetItem(slotID))
+    recycleBin->ForEachItem(
+        [&](CItem* PItem)
         {
             luautils::OnItemDrop(PChar, PItem);
-        }
-    }
+        });
 
     db::preparedStmt("DELETE FROM char_inventory WHERE charid = ? AND location = 17", PChar->id);
     recycleBin->Clear();
@@ -2866,45 +2912,35 @@ void LoadJobChangeGear(CCharEntity* PChar)
 
             if (itemId > 0)
             {
+                CItemEquipment* compareItem = nullptr;
+
+                // Get item that theoretically could be equipped an adjacent slot
+                if (equipSlot == SLOT_MAIN || equipSlot == SLOT_EAR1 || equipSlot == SLOT_RING1)
+                {
+                    // Check one item to the "right"
+                    compareItem = PChar->getEquip(static_cast<SLOTTYPE>(equipSlot + 1));
+                }
+                else if (equipSlot == SLOT_SUB || equipSlot == SLOT_EAR2 || equipSlot == SLOT_RING2)
+                {
+                    // Check one item to the "left"
+                    compareItem = PChar->getEquip(static_cast<SLOTTYPE>(equipSlot - 1));
+                }
+
                 for (const auto container : validContainers)
                 {
-                    bool found = false;
+                    auto* PContainer = PChar->getStorage(container);
 
-                    for (uint8 slot = 1; slot <= PChar->getStorage(container)->GetSize(); slot++)
-                    {
-                        auto* PEquip = dynamic_cast<CItemEquipment*>(PChar->getStorage(container)->GetItem(slot));
-
-                        // ensure this is the item we actually want from the db
-                        if (PEquip && PEquip->getID() == itemId)
+                    const auto* PEquip = PContainer->FindItem(
+                        [&](CItem* PItem)
                         {
+                            // ensure this is the item we actually want from the db
                             // Validate that we're not trying to equip the same item to two different slots
-                            CItemEquipment* compareItem = nullptr;
+                            return dynamic_cast<CItemEquipment*>(PItem) && PItem->getID() == itemId && PItem != compareItem;
+                        });
 
-                            // Get item that theoretically could be equipped an adjacent slot
-                            if (equipSlot == SLOT_MAIN || equipSlot == SLOT_EAR1 || equipSlot == SLOT_RING1)
-                            {
-                                // Check one item to the "right"
-                                compareItem = PChar->getEquip(static_cast<SLOTTYPE>(equipSlot + 1));
-                            }
-                            else if (equipSlot == SLOT_SUB || equipSlot == SLOT_EAR2 || equipSlot == SLOT_RING2)
-                            {
-                                // Check one item to the "left"
-                                compareItem = PChar->getEquip(static_cast<SLOTTYPE>(equipSlot - 1));
-                            }
-
-                            // If there's no item to compare then this item is valid
-                            // If there is, check they aren't the same via pointer comparison (2 unique copies)
-                            if (!compareItem || (compareItem && compareItem != PEquip))
-                            {
-                                found = true;
-                                charutils::EquipItem(PChar, PEquip->getSlotID(), equipSlot, static_cast<CONTAINER_ID>(container));
-                                break;
-                            }
-                        }
-                    }
-
-                    if (found)
+                    if (PEquip)
                     {
+                        charutils::EquipItem(PChar, PEquip->getSlotID(), equipSlot, static_cast<CONTAINER_ID>(container));
                         break;
                     }
                 }
@@ -3076,7 +3112,7 @@ void EquipItem(CCharEntity* PChar, uint8 slotID, uint8 equipSlotID, uint8 contai
                 {
                     PItem->setAssignTime(timer::now());
                     // add recast timer to Recast List from any bag
-                    PChar->PRecastContainer->Add(RECAST_ITEM, static_cast<Recast>(slotID << 8 | containerID), PItem->getReuseTime());
+                    PChar->PRecastContainer->Add(xi::RecastType::Item, static_cast<xi::Recast>(slotID << 8 | containerID), PItem->getReuseTime());
 
                     // Do not forget to update the timer when equipping the subject
 
@@ -3182,7 +3218,7 @@ void CheckValidEquipment(CCharEntity* PChar, bool isDelevel /* = false */)
         if (slotID == SLOT_SUB && !PItem->IsShield())
         {
             // Unequip if no main weapon or a non-grip subslot without DW
-            if (!PChar->getEquip(SLOT_MAIN) || (!charutils::hasTrait(PChar, TRAIT_DUAL_WIELD) && !(((CItemWeapon*)PItem)->getSkillType() == xi::SkillType::None)))
+            if (!PChar->getEquip(SLOT_MAIN) || (!charutils::hasTrait(PChar, TRAIT_DUAL_WIELD) && !(static_cast<CItemWeapon*>(PItem)->getSkillType() == xi::SkillType::None)))
             {
                 UnequipItem(PChar, SLOT_SUB, Recalculate::Yes, isDelevel);
                 continue;
@@ -3349,7 +3385,7 @@ void BuildingCharPetAbilityTable(CCharEntity* PChar, CPetEntity* PPet, uint32 Pe
             }
         }
     }
-    if (PPet->getPetType() == PET_TYPE::JUG_PET)
+    if (PPet->getPetType() == PET_TYPE::JUG_PET && !hasAbility(PChar, ABILITY_SIC) && PChar->GetMLevel() >= 25)
     {
         auto skillList{ battleutils::GetMobSkillList(PPet->m_MobSkillList) };
         for (auto&& abilityid : skillList)
@@ -3357,6 +3393,7 @@ void BuildingCharPetAbilityTable(CCharEntity* PChar, CPetEntity* PPet, uint32 Pe
             addPetAbility(PChar, abilityid - ABILITY_HEALING_RUBY);
         }
     }
+
     PChar->pushPacket<GP_SERV_COMMAND_COMMAND_DATA>(PChar);
 }
 
@@ -3377,6 +3414,50 @@ void BuildingCharAbilityTable(CCharEntity* PChar)
 
     std::memset(&PChar->m_Abilities, 0, sizeof(PChar->m_Abilities));
 
+    const auto learn = [&](CAbility* PAbility)
+    {
+        addAbility(PChar, PAbility->getID());
+        const auto* charge     = ability::GetCharge(PChar, static_cast<uint16>(PAbility->getRecastId()));
+        auto        chargeTime = timer::duration{ 0s };
+        auto        maxCharges = 0;
+        if (charge)
+        {
+            chargeTime = charge->chargeTime - std::chrono::seconds(PChar->PMeritPoints->GetMeritValue(static_cast<xi::Merit>(charge->merit), PChar));
+            maxCharges = charge->maxCharges;
+        }
+        if (charge || !PChar->PRecastContainer->Has(xi::RecastType::Ability, PAbility->getRecastId()))
+        {
+            PChar->PRecastContainer->Add(xi::RecastType::Ability, PAbility->getRecastId(), 0s, chargeTime, maxCharges);
+        }
+    };
+
+    // A Monipulator learns its species' main job abilities except Provoke, none from its sub job, and Relinquish.
+    if (PChar->m_PMonstrosity)
+    {
+        for (const auto job : { PChar->m_PMonstrosity->MainJob, xi::Job::MON })
+        {
+            for (auto* PAbility : ability::GetAbilities(job))
+            {
+                if (PAbility == nullptr)
+                {
+                    continue;
+                }
+
+                if (PChar->GetMLevel() < PAbility->getLevel())
+                {
+                    break;
+                }
+
+                if (PAbility->getID() < ABILITY_HEALING_RUBY && PAbility->getID() != ABILITY_PET_COMMANDS && PAbility->getID() != ABILITY_PROVOKE && CheckAbilityAddtype(PChar, PAbility))
+                {
+                    learn(PAbility);
+                }
+            }
+        }
+
+        return;
+    }
+
     for (auto PAbility : ability::GetAbilities(PChar->GetMJob()))
     {
         if (PAbility == nullptr)
@@ -3388,19 +3469,7 @@ void BuildingCharAbilityTable(CCharEntity* PChar)
         {
             if (PAbility->getID() < ABILITY_HEALING_RUBY && PAbility->getID() != ABILITY_PET_COMMANDS && CheckAbilityAddtype(PChar, PAbility))
             {
-                addAbility(PChar, PAbility->getID());
-                Charge_t*       charge     = ability::GetCharge(PChar, static_cast<uint16>(PAbility->getRecastId()));
-                timer::duration chargeTime = 0s;
-                auto            maxCharges = 0;
-                if (charge)
-                {
-                    chargeTime = charge->chargeTime - std::chrono::seconds(PChar->PMeritPoints->GetMeritValue(static_cast<xi::Merit>(charge->merit), PChar));
-                    maxCharges = charge->maxCharges;
-                }
-                if (!PChar->PRecastContainer->Has(RECAST_ABILITY, PAbility->getRecastId()))
-                {
-                    PChar->PRecastContainer->Add(RECAST_ABILITY, PAbility->getRecastId(), 0s, chargeTime, maxCharges);
-                }
+                learn(PAbility);
             }
         }
         else
@@ -3428,19 +3497,7 @@ void BuildingCharAbilityTable(CCharEntity* PChar)
             {
                 if (PAbility->getID() != ABILITY_PET_COMMANDS && CheckAbilityAddtype(PChar, PAbility) && !(PAbility->getAddType() & ADDTYPE_MAIN_ONLY))
                 {
-                    addAbility(PChar, PAbility->getID());
-                    Charge_t*       charge     = ability::GetCharge(PChar, static_cast<uint16>(PAbility->getRecastId()));
-                    timer::duration chargeTime = 0s;
-                    auto            maxCharges = 0;
-                    if (charge)
-                    {
-                        chargeTime = charge->chargeTime - std::chrono::seconds(PChar->PMeritPoints->GetMeritValue(static_cast<xi::Merit>(charge->merit), PChar));
-                        maxCharges = charge->maxCharges;
-                    }
-                    if (!PChar->PRecastContainer->Has(RECAST_ABILITY, PAbility->getRecastId()))
-                    {
-                        PChar->PRecastContainer->Add(RECAST_ABILITY, PAbility->getRecastId(), 0s, chargeTime, maxCharges);
-                    }
+                    learn(PAbility);
                 }
             }
         }
@@ -3452,7 +3509,7 @@ void BuildingCharAbilityTable(CCharEntity* PChar)
 }
 
 // determines if this player has bonus for this skill based on the active sch arts
-bool isArtsBonusActive(CCharEntity* PChar, xi::SkillType SkillID)
+auto isArtsBonusActive(CCharEntity* PChar, xi::SkillType SkillID) -> bool
 {
     return (SkillID >= xi::SkillType::DivineMagic && SkillID <= xi::SkillType::EnfeeblingMagic &&
             PChar->StatusEffectContainer->HasStatusEffect({ xi::StatusEffect::LightArts, xi::StatusEffect::AddendumWhite })) ||
@@ -3461,7 +3518,7 @@ bool isArtsBonusActive(CCharEntity* PChar, xi::SkillType SkillID)
 }
 
 // calculates the bonus skill based on active sch arts
-int16 ArtsBonusSkill(CCharEntity* PChar, xi::SkillType SkillID)
+auto ArtsBonusSkill(CCharEntity* PChar, xi::SkillType SkillID) -> int16
 {
     int16 skillBonus = 0;
 
@@ -3590,16 +3647,10 @@ void BuildingCharSkillsTable(CCharEntity* PChar)
         // Main Job Skills.
         if (maxMainSkill != 0)
         {
-            if (currentSkill > maxMainSkill)
-            {
-                currentSkill = maxMainSkill;
-            }
+            currentSkill = std::min(currentSkill, maxMainSkill);
 
             int16 newSkillValue = currentSkill + skillBonus;
-            if (newSkillValue < 0)
-            {
-                newSkillValue = 0;
-            }
+            newSkillValue       = std::max<int16>(newSkillValue, 0);
 
             PChar->WorkingSkills.skill[i] = static_cast<uint16>(newSkillValue);
 
@@ -3612,16 +3663,10 @@ void BuildingCharSkillsTable(CCharEntity* PChar)
         // Sub Job Skills.
         else if (maxSubSkill != 0)
         {
-            if (currentSkill > maxSubSkill)
-            {
-                currentSkill = maxSubSkill;
-            }
+            currentSkill = std::min(currentSkill, maxSubSkill);
 
             int16 newSkillValue = currentSkill + skillBonus;
-            if (newSkillValue < 0)
-            {
-                newSkillValue = 0;
-            }
+            newSkillValue       = std::max<int16>(newSkillValue, 0);
 
             PChar->WorkingSkills.skill[i] = static_cast<uint16>(newSkillValue);
 
@@ -3634,10 +3679,7 @@ void BuildingCharSkillsTable(CCharEntity* PChar)
         // Job setup doesn't have this skill.
         else
         {
-            if (skillBonus < 0)
-            {
-                skillBonus = 0;
-            }
+            skillBonus                    = std::max<int16>(skillBonus, 0);
             PChar->WorkingSkills.skill[i] = static_cast<uint16>(skillBonus) | 0x8000; // New value AND Blue text.
         }
 
@@ -3672,6 +3714,27 @@ void BuildingCharSkillsTable(CCharEntity* PChar)
 
                 automatonSkillUpdated = true;
             }
+        }
+    }
+
+    // A Monipulator casts like a mob of its species: capped skill from its main job, else its sub job.
+    if (const auto* PMonipulator = monstrosity::AsMonipulator(PChar))
+    {
+        const auto species = monstrosity::GetSpeciesJobs(PMonipulator);
+        for (auto i = static_cast<int32>(xi::SkillType::DivineMagic); i <= static_cast<int32>(xi::SkillType::BlueMagic); ++i)
+        {
+            const auto type     = static_cast<xi::SkillType>(i);
+            const auto maxSkill = [&]() -> uint16
+            {
+                if (const auto mainSkill = battleutils::GetMaxSkill(type, species.mainJob, species.level); mainSkill != 0)
+                {
+                    return mainSkill;
+                }
+
+                return battleutils::GetMaxSkill(type, species.subJob, species.level);
+            }();
+
+            PChar->WorkingSkills.skill[i] = static_cast<uint16>(std::max(maxSkill + PChar->getMod(static_cast<xi::Mod>(i + 79)), 0));
         }
     }
 
@@ -3712,14 +3775,13 @@ void BuildingCharTraitsTable(CCharEntity* PChar)
     auto mlvl = PChar->GetMLevel();
     auto slvl = PChar->GetSLevel();
 
-    // NOTE: Monstrosity (MON) is treated as its own job, but each species is it's own
-    //     : combination of main/sub job for stats, traits and abilities.
     if (PChar->m_PMonstrosity != nullptr)
     {
-        mjob = PChar->m_PMonstrosity->MainJob;
-        sjob = PChar->m_PMonstrosity->SubJob;
-        mlvl = PChar->m_PMonstrosity->levels[PChar->m_PMonstrosity->MonstrosityId];
-        slvl = mlvl;
+        const auto species = monstrosity::GetSpeciesJobs(PChar);
+        mjob               = species.mainJob;
+        sjob               = species.subJob;
+        mlvl               = species.level;
+        slvl               = species.level;
     }
 
     battleutils::AddTraits(PChar, traits::GetTraits(mjob), mlvl);
@@ -3786,14 +3848,12 @@ void TrySkillUP(CCharEntity* PChar, xi::SkillType SkillID, uint8 lvl, bool force
         // Note this is no longer retail accurate, since now 'decent challenge' mobs allow to cap any skill.
 
         int16  Diff          = MaxSkill - CurSkill / 10;
-        double SkillUpChance = Diff / 5.0 + settings::get<double>("map.SKILLUP_CHANCE_MULTIPLIER") * (2.0 - log10(1.0 + CurSkill / 100));
+        uint16 skillTier     = CurSkill / 100;
+        double SkillUpChance = Diff / 5.0 + settings::get<double>("map.SKILLUP_CHANCE_MULTIPLIER") * (2.0 - log10(1.0 + skillTier));
 
         double random = xirand::GetRandomNumber(1.);
 
-        if (SkillUpChance > 0.5)
-        {
-            SkillUpChance = 0.5;
-        }
+        SkillUpChance = std::min(SkillUpChance, 0.5);
 
         // Check for skillup% bonus. https://www.bg-wiki.com/bg/Category:Skill_Up_Food
         // Assuming multiplicative even though rate is already a % because 0.5 + 0.8 would be > 1.
@@ -3850,30 +3910,20 @@ void TrySkillUP(CCharEntity* PChar, xi::SkillType SkillID, uint8 lvl, bool force
             // convert to 10th units
             CapSkill = CapSkill * 10;
 
-            int16 rovBonus = 1;
-
-            for (const auto skillupIncreaseKeyItem : skillupIncreaseKeyItems)
-            {
-                if (hasKeyItem(PChar, skillupIncreaseKeyItem))
-                {
-                    rovBonus += 1;
-                }
-            }
+            const auto rovBonus = static_cast<int16>(1 + std::ranges::count_if(skillupIncreaseKeyItems,
+                                                                               [&](const auto skillupIncreaseKeyItem)
+                                                                               {
+                                                                                   return hasKeyItem(PChar, skillupIncreaseKeyItem);
+                                                                               }));
 
             SkillAmount *= rovBonus;
-            if (SkillAmount > 9)
-            {
-                SkillAmount = 9;
-            }
+            SkillAmount = std::min<uint8>(SkillAmount, 9);
 
             // Do skill amount multiplier (Will only be applied if default setting is changed)
             if (settings::get<uint8>("map.SKILLUP_AMOUNT_MULTIPLIER") > 1)
             {
                 SkillAmount += (uint8)(SkillAmount * settings::get<uint8>("map.SKILLUP_AMOUNT_MULTIPLIER"));
-                if (SkillAmount > 9)
-                {
-                    SkillAmount = 9;
-                }
+                SkillAmount = std::min<uint8>(SkillAmount, 9);
             }
 
             if (SkillAmount + CurSkill >= CapSkill)
@@ -4055,12 +4105,12 @@ void delKeyItem(CCharEntity* PChar, xi::KeyItem keyItemId)
  *                                                                       *
  ************************************************************************/
 
-int32 hasSpell(CCharEntity* PChar, uint16 SpellID)
+auto hasSpell(CCharEntity* PChar, uint16 SpellID) -> int32
 {
     return PChar->m_SpellList[SpellID];
 }
 
-int32 addSpell(CCharEntity* PChar, uint16 spellID)
+auto addSpell(CCharEntity* PChar, uint16 spellID) -> int32
 {
     auto* PSpell = spell::GetSpell(static_cast<SpellID>(spellID));
     if (PSpell && !hasSpell(PChar, spellID))
@@ -4071,7 +4121,7 @@ int32 addSpell(CCharEntity* PChar, uint16 spellID)
     return 0;
 }
 
-int32 delSpell(CCharEntity* PChar, uint16 spellID)
+auto delSpell(CCharEntity* PChar, uint16 spellID) -> int32
 {
     auto* PSpell = spell::GetSpell(static_cast<SpellID>(spellID));
     if (PSpell && hasSpell(PChar, spellID))
@@ -4088,17 +4138,17 @@ int32 delSpell(CCharEntity* PChar, uint16 spellID)
  *                                                                       *
  ************************************************************************/
 
-int32 hasLearnedAbility(CCharEntity* PChar, uint16 AbilityID)
+auto hasLearnedAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return hasBit(AbilityID, PChar->m_LearnedAbilities, sizeof(PChar->m_LearnedAbilities));
 }
 
-int32 addLearnedAbility(CCharEntity* PChar, uint16 AbilityID)
+auto addLearnedAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return addBit(AbilityID, PChar->m_LearnedAbilities, sizeof(PChar->m_LearnedAbilities));
 }
 
-int32 delLearnedAbility(CCharEntity* PChar, uint16 AbilityID)
+auto delLearnedAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return delBit(AbilityID, PChar->m_LearnedAbilities, sizeof(PChar->m_LearnedAbilities));
 }
@@ -4109,7 +4159,7 @@ int32 delLearnedAbility(CCharEntity* PChar, uint16 AbilityID)
  *                                                                       *
  ************************************************************************/
 
-bool hasLearnedWeaponskill(CCharEntity* PChar, uint8 wsUnlockId)
+auto hasLearnedWeaponskill(CCharEntity* PChar, uint8 wsUnlockId) -> bool
 {
     if (PChar == nullptr)
     {
@@ -4166,17 +4216,17 @@ void delLearnedWeaponskill(CCharEntity* PChar, uint8 wsUnlockId)
  *                                                                       *
  ************************************************************************/
 
-int32 hasTitle(CCharEntity* PChar, uint16 Title)
+auto hasTitle(CCharEntity* PChar, uint16 Title) -> int32
 {
     return hasBit(Title, PChar->m_TitleList, sizeof(PChar->m_TitleList));
 }
 
-int32 addTitle(CCharEntity* PChar, uint16 Title)
+auto addTitle(CCharEntity* PChar, uint16 Title) -> int32
 {
     return addBit(Title, PChar->m_TitleList, sizeof(PChar->m_TitleList));
 }
 
-int32 delTitle(CCharEntity* PChar, uint16 Title)
+auto delTitle(CCharEntity* PChar, uint16 Title) -> int32
 {
     return delBit(Title, PChar->m_TitleList, sizeof(PChar->m_TitleList));
 }
@@ -4196,17 +4246,17 @@ void setTitle(CCharEntity* PChar, uint16 Title)
  *                                                                       *
  ************************************************************************/
 
-int32 hasAbility(CCharEntity* PChar, uint16 AbilityID)
+auto hasAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return hasBit(AbilityID, PChar->m_Abilities, sizeof(PChar->m_Abilities));
 }
 
-int32 addAbility(CCharEntity* PChar, uint16 AbilityID)
+auto addAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return addBit(AbilityID, PChar->m_Abilities, sizeof(PChar->m_Abilities));
 }
 
-int32 delAbility(CCharEntity* PChar, uint16 AbilityID)
+auto delAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return delBit(AbilityID, PChar->m_Abilities, sizeof(PChar->m_Abilities));
 }
@@ -4217,22 +4267,22 @@ int32 delAbility(CCharEntity* PChar, uint16 AbilityID)
  *                                                                       *
  ************************************************************************/
 
-int32 hasWeaponSkill(CCharEntity* PChar, uint16 WeaponSkillID)
+auto hasWeaponSkill(CCharEntity* PChar, uint16 WeaponSkillID) -> int32
 {
     return hasBit(WeaponSkillID, PChar->m_WeaponSkills, sizeof(PChar->m_WeaponSkills));
 }
 
-int32 addWeaponSkill(CCharEntity* PChar, uint16 WeaponSkillID)
+auto addWeaponSkill(CCharEntity* PChar, uint16 WeaponSkillID) -> int32
 {
     return addBit(WeaponSkillID, PChar->m_WeaponSkills, sizeof(PChar->m_WeaponSkills));
 }
 
-int32 delWeaponSkill(CCharEntity* PChar, uint16 WeaponSkillID)
+auto delWeaponSkill(CCharEntity* PChar, uint16 WeaponSkillID) -> int32
 {
     return delBit(WeaponSkillID, PChar->m_WeaponSkills, sizeof(PChar->m_WeaponSkills));
 }
 
-bool canUseWeaponSkill(CCharEntity* PChar, uint16 wsid)
+auto canUseWeaponSkill(CCharEntity* PChar, uint16 wsid) -> bool
 {
     CWeaponSkill* PWeaponSkill = battleutils::GetWeaponSkill(wsid);
 
@@ -4251,33 +4301,18 @@ bool canUseWeaponSkill(CCharEntity* PChar, uint16 wsid)
  *                                                                       *
  ************************************************************************/
 
-int32 hasTrait(CCharEntity* PChar, uint16 TraitID)
+auto hasTrait(CCharEntity* PChar, uint16 TraitID) -> int32
 {
-    if (PChar->objtype != TYPE_PC)
-    {
-        ShowError("charutils::hasTrait Attempt to reference a trait from a non-character entity: %s %i", PChar->name.c_str(), PChar->id);
-        return 0;
-    }
     return hasBit(TraitID, PChar->m_TraitList, sizeof(PChar->m_TraitList));
 }
 
-int32 addTrait(CCharEntity* PChar, uint16 TraitID)
+auto addTrait(CCharEntity* PChar, uint16 TraitID) -> int32
 {
-    if (PChar->objtype != TYPE_PC)
-    {
-        ShowError("charutils::addTrait Attempt to reference a trait from a non-character entity: %s %i", PChar->name.c_str(), PChar->id);
-        return 0;
-    }
     return addBit(TraitID, PChar->m_TraitList, sizeof(PChar->m_TraitList));
 }
 
-int32 delTrait(CCharEntity* PChar, uint16 TraitID)
+auto delTrait(CCharEntity* PChar, uint16 TraitID) -> int32
 {
-    if (PChar->objtype != TYPE_PC)
-    {
-        ShowError("charutils::delTrait Attempt to reference a trait from a non-character entity: %s %i", PChar->name.c_str(), PChar->id);
-        return 0;
-    }
     return delBit(TraitID, PChar->m_TraitList, sizeof(PChar->m_TraitList));
 }
 
@@ -4287,17 +4322,17 @@ int32 delTrait(CCharEntity* PChar, uint16 TraitID)
  *                                                                       *
  ************************************************************************/
 
-int32 hasPetAbility(CCharEntity* PChar, uint16 AbilityID)
+auto hasPetAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return hasBit(AbilityID, PChar->m_PetCommands, sizeof(PChar->m_PetCommands));
 }
 
-int32 addPetAbility(CCharEntity* PChar, uint16 AbilityID)
+auto addPetAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return addBit(AbilityID, PChar->m_PetCommands, sizeof(PChar->m_PetCommands));
 }
 
-int32 delPetAbility(CCharEntity* PChar, uint16 AbilityID)
+auto delPetAbility(CCharEntity* PChar, uint16 AbilityID) -> int32
 {
     return delBit(AbilityID, PChar->m_PetCommands, sizeof(PChar->m_PetCommands));
 }
@@ -4318,15 +4353,8 @@ void LoadExpTable()
         g_ExpTable = *baseTable;
     }
 
-    // Load the TNL (To Next Level) experience values from the database.
-    auto rset = db::preparedStmt("SELECT level, exp FROM exp_base LIMIT 100");
-    FOR_DB_MULTIPLE_RESULTS(rset)
-    {
-        if (const auto level = rset->get<uint8>("level") - 1; level < 100)
-        {
-            g_ExpPerLevel[level] = rset->get<uint16>("exp");
-        }
-    }
+    // pre-load exp tables
+    experience();
 
     // Load the /check experience difficulty curve
     auto expDifficultyCurveFunction = lua["xi"]["expDifficultyCurve"]["loadExpDifficultyCurve"];
@@ -4357,7 +4385,7 @@ void SetExpDifficultyCurve(std::vector<std::pair<uint16, EMobDifficulty>>& curve
  *                                                                       *
  ************************************************************************/
 
-EMobDifficulty CheckMob(uint8 charlvl, CBattleEntity* PMob)
+auto CheckMob(uint8 charlvl, CBattleEntity* PMob) -> EMobDifficulty
 {
     auto moblvl = PMob ? PMob->GetMLevel() + PMob->getMod(xi::Mod::EXP_LVL_MOD) : -1;
 
@@ -4399,7 +4427,7 @@ EMobDifficulty CheckMob(uint8 charlvl, CBattleEntity* PMob)
  *                                                                       *
  ************************************************************************/
 
-uint32 GetBaseExp(uint8 charlvl, int16 moblvl)
+auto GetBaseExp(uint8 charlvl, int16 moblvl) -> uint32
 {
     // Pets can surpass level 99, but they do not count against the player for EXP calculations.
     charlvl = std::min<uint8>(charlvl, 99);
@@ -4420,13 +4448,23 @@ uint32 GetBaseExp(uint8 charlvl, int16 moblvl)
  *                                                                       *
  ************************************************************************/
 
-uint32 GetExpNEXTLevel(uint8 charlvl)
+auto GetExpNEXTLevel(const uint8 charlvl) -> uint32
 {
-    if (charlvl > 0 && charlvl < 100)
+    if (charlvl < xi::data::kGrowthLevels)
     {
-        return g_ExpPerLevel[charlvl];
+        return experience().NextLevel[charlvl];
     }
     return 0;
+}
+
+auto GetExpNEXTLevelForChar(const CCharEntity* PChar, const uint8 charlvl) -> uint32
+{
+    if (PChar->m_PMonstrosity)
+    {
+        return monstrosity::GetExpNEXTLevel(charlvl);
+    }
+
+    return GetExpNEXTLevel(charlvl);
 }
 
 /************************************************************************
@@ -4435,7 +4473,7 @@ uint32 GetExpNEXTLevel(uint8 charlvl)
  *                                                                       *
  ************************************************************************/
 
-uint8 GetExpLevel(CBattleEntity* PMember)
+auto GetExpLevel(CBattleEntity* PMember) -> uint8
 {
     if (auto* PChar = dynamic_cast<CCharEntity*>(PMember))
     {
@@ -4505,7 +4543,7 @@ void DistributeGil(CCharEntity* PChar, CMobEntity* PMob)
             {
                 if (PPartyMember->getZone() == PMob->getZone() && isWithinDistance(PPartyMember->loc.p, PMob->loc.p, 100.0f)) // TODO: verify range
                 {
-                    members.emplace_back((CCharEntity*)PPartyMember);
+                    members.emplace_back(static_cast<CCharEntity*>(PPartyMember));
                 }
             });
         // clang-format on
@@ -4570,10 +4608,10 @@ void DistributeExperiencePoints(CCharEntity* PChar, CMobEntity* PMob)
 {
     TracyZoneScoped;
 
-    uint8       pcinzone = 0;
-    uint8       minlevel = 0;
-    uint8       maxlevel = GetExpLevel(PChar);
-    REGION_TYPE region   = PChar->loc.zone->GetRegionID();
+    uint8      pcinzone = 0;
+    uint8      minlevel = 0;
+    uint8      maxlevel = GetExpLevel(PChar);
+    xi::Region region   = PChar->loc.zone->GetRegionID();
 
     if (PChar->PParty)
     {
@@ -4660,8 +4698,9 @@ void DistributeExperiencePoints(CCharEntity* PChar, CMobEntity* PMob)
             input.memberLevel        = memberlevel;
             input.highestMemberLevel = maxlevel;
             input.partySize          = pcinzone;
-            input.memberTNL          = GetExpNEXTLevel(memberlevel);
-            input.highestMemberTNL   = GetExpNEXTLevel(maxlevel);
+            // Monipulators only party with each other, so the whole party shares one curve.
+            input.memberTNL          = GetExpNEXTLevelForChar(PMember, memberlevel);
+            input.highestMemberTNL   = GetExpNEXTLevelForChar(PMember, maxlevel);
             input.regionId           = static_cast<uint8>(region);
             input.chainNumber        = PMember->expChain.chainNumber;
             input.chainActive        = chainActive;
@@ -4716,7 +4755,8 @@ void DistributeCapacityPoints(CCharEntity* PChar, CMobEntity* PMob)
                 return;
             }
 
-            if (!hasKeyItem(PMember, xi::KeyItem::JobBreaker) || PMember->GetMLevel() < 99)
+            // FFXIclopedia: Monipulators earn no capacity points.
+            if (PMember->m_PMonstrosity != nullptr || !hasKeyItem(PMember, xi::KeyItem::JobBreaker) || PMember->GetMLevel() < 99)
             {
                 // Do not grant Capacity points without Job Breaker or Level 99
                 return;
@@ -4769,7 +4809,7 @@ void DistributeCapacityPoints(CCharEntity* PChar, CMobEntity* PMob)
  *                                                                       *
  ************************************************************************/
 
-uint16 AddCapacityBonus(CCharEntity* PChar, uint16 capacityPoints)
+auto AddCapacityBonus(CCharEntity* PChar, uint16 capacityPoints) -> uint16
 {
     TracyZoneScoped;
 
@@ -4777,7 +4817,7 @@ uint16 AddCapacityBonus(CCharEntity* PChar, uint16 capacityPoints)
 
     // COMMITMENT from Capacity Bands
 
-    if (PChar->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Commitment) && PChar->loc.zone->GetRegionID() != REGION_TYPE::ABYSSEA)
+    if (PChar->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Commitment) && PChar->loc.zone->GetRegionID() != xi::Region::Abyssea)
     {
         CStatusEffect* commitment = PChar->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Commitment);
         int16          percentage = commitment->GetPower();
@@ -5033,13 +5073,13 @@ void AddExperiencePoints(bool expFromRaise, bool awardRegionPoints, bool fromScr
 
     // we check if the player is level capped and max exp..
     if (PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())] > 74 && PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())] >= PChar->jobs.genkai &&
-        PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] == GetExpNEXTLevel(PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]) - 1)
+        PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] == GetExpNEXTLevelForChar(PChar, PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]) - 1)
     {
         onLimitMode = true;
     }
 
-    // EXP scrolls cannot grant limit points.
-    if (!allowLimitPoints)
+    // EXP scrolls and Monipulators cannot gain limit points.
+    if (!allowLimitPoints || PChar->m_PMonstrosity)
     {
         onLimitMode = false;
     }
@@ -5103,10 +5143,10 @@ void AddExperiencePoints(bool expFromRaise, bool awardRegionPoints, bool fromScr
 
     if (!expFromRaise && !fromScripts && awardRegionPoints)
     {
-        REGION_TYPE region = PChar->loc.zone->GetRegionID();
+        xi::Region region = PChar->loc.zone->GetRegionID();
 
         // Should this user be awarded conquest points..
-        if (PChar->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Signet) && (region >= REGION_TYPE::RONFAURE && region <= REGION_TYPE::JEUNO))
+        if (PChar->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Signet) && (region >= xi::Region::Ronfaure && region <= xi::Region::Jeuno))
         {
             // Add CP to the player.
             conquest::AddConquestPoints(PChar, exp);
@@ -5117,7 +5157,7 @@ void AddExperiencePoints(bool expFromRaise, bool awardRegionPoints, bool fromScr
         }
 
         // Should this user be awarded imperial standing..
-        if (PChar->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Sanction) && (region >= REGION_TYPE::WEST_AHT_URHGAN && region <= REGION_TYPE::ALZADAAL))
+        if (PChar->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Sanction) && (region >= xi::Region::WestAhtUrhgan && region <= xi::Region::Alzadaal))
         {
             charutils::AddPoints(PChar, "imperial_standing", (int32)(exp * 0.1f));
             PChar->pushPacket<GP_SERV_COMMAND_CONQUEST>(PChar);
@@ -5127,7 +5167,7 @@ void AddExperiencePoints(bool expFromRaise, bool awardRegionPoints, bool fromScr
 
         // Cruor Drops in Abyssea zones.
         const auto Pzone = PChar->getZone();
-        if (zoneutils::GetCurrentRegion(Pzone) == REGION_TYPE::ABYSSEA)
+        if (zoneutils::GetCurrentRegion(Pzone) == xi::Region::Abyssea)
         {
             uint16 TextID = luautils::GetTextIDVariable(Pzone, "CRUOR_OBTAINED");
             // uint32 Total  = charutils::GetPoints(PChar, "cruor");
@@ -5149,12 +5189,25 @@ void AddExperiencePoints(bool expFromRaise, bool awardRegionPoints, bool fromScr
 
     PChar->PAI->EventHandler.triggerListener("EXPERIENCE_POINTS", PChar, PMob, exp);
 
+    // Only kills pay infamy and prestige.
+    if (!expFromRaise && !fromScripts)
+    {
+        if (PChar->m_PMonstrosity != nullptr)
+        {
+            monstrosity::AddInfamy(PChar, exp);
+        }
+        else
+        {
+            monstrosity::AddPrestige(PChar, exp);
+        }
+    }
+
     // Player levels up
-    if ((currentExp + exp) >= GetExpNEXTLevel(PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]) && !onLimitMode)
+    if ((currentExp + exp) >= GetExpNEXTLevelForChar(PChar, PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]) && !onLimitMode)
     {
         if (PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())] >= PChar->jobs.genkai)
         {
-            PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] = GetExpNEXTLevel(PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]) - 1;
+            PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] = GetExpNEXTLevelForChar(PChar, PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]) - 1;
             if (PChar->PParty && PChar->PParty->GetSyncTarget() == PChar)
             {
                 PChar->PParty->SetSyncTarget("", MsgStd::LevelSyncRemoveIneligibleExp);
@@ -5162,12 +5215,16 @@ void AddExperiencePoints(bool expFromRaise, bool awardRegionPoints, bool fromScr
         }
         else
         {
-            PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] -= GetExpNEXTLevel(PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]);
-            if (PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] >= GetExpNEXTLevel(PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())] + 1))
+            PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] -= GetExpNEXTLevelForChar(PChar, PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]);
+            if (PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] >= GetExpNEXTLevelForChar(PChar, PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())] + 1))
             {
-                PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] = GetExpNEXTLevel(PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())] + 1) - 1;
+                PChar->jobs.exp[static_cast<uint8>(PChar->GetMJob())] = GetExpNEXTLevelForChar(PChar, PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())] + 1) - 1;
             }
             PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())] += 1;
+            if (PChar->m_PMonstrosity)
+            {
+                monstrosity::HandleLevelUp(PChar);
+            }
 
             if (PChar->m_LevelRestriction == 0 || PChar->m_LevelRestriction > PChar->GetMLevel())
             {
@@ -5232,7 +5289,15 @@ void AddExperiencePoints(bool expFromRaise, bool awardRegionPoints, bool fromScr
     SaveCharExp(PChar, PChar->GetMJob());
     PChar->pushPacket<GP_SERV_COMMAND_CLISTATUS>(PChar);
 
-    if (onLimitMode)
+    if (PChar->m_PMonstrosity != nullptr)
+    {
+        // Retail refreshes the infamy shown in the Monstrosity menu on every gain.
+        PChar->pushPacket<GP_SERV_COMMAND_CLISTATUS2>(PChar);
+        PChar->pushPacket<GP_SERV_COMMAND_MISCDATA::MERITS>(PChar);
+        PChar->pushPacket<GP_SERV_COMMAND_MISCDATA::MONSTROSITY1>(PChar);
+        PChar->pushPacket<GP_SERV_COMMAND_MISCDATA::JOB_POINTS>(PChar);
+    }
+    else if (onLimitMode)
     {
         PChar->pushPacket<GP_SERV_COMMAND_MISCDATA::MERITS>(PChar);
         PChar->pushPacket<GP_SERV_COMMAND_MISCDATA::MONSTROSITY1>(PChar);
@@ -5782,11 +5847,8 @@ void SaveChatFilterFlags(CCharEntity* PChar)
 {
     TracyZoneScoped;
 
-    uint32_t filters1 = {};
-    uint32_t filters2 = {};
-
-    std::memcpy(&filters1, &PChar->playerConfig.MessageFilter, sizeof(uint32_t));
-    std::memcpy(&filters2, &PChar->playerConfig.MessageFilter2, sizeof(uint32_t));
+    const auto filters1 = std::bit_cast<uint32_t>(PChar->playerConfig.MessageFilter);
+    const auto filters2 = std::bit_cast<uint32_t>(PChar->playerConfig.MessageFilter2);
 
     db::preparedStmt("UPDATE chars "
                      "SET "
@@ -5879,88 +5941,67 @@ void SaveCharJob(const CCharEntity* PChar, const xi::Job job)
         return;
     }
 
-    // Monstrosity job and level data is handled elsewhere, bail out now
-    if (job == xi::Job::MON)
+    const auto query = [&]() -> Maybe<db::Query>
+    {
+        switch (job)
+        {
+            case xi::Job::WAR:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, war = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::MNK:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, mnk = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::WHM:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, whm = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::BLM:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, blm = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::RDM:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, rdm = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::THF:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, thf = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::PLD:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, pld = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::DRK:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, drk = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::BST:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, bst = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::BRD:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, brd = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::RNG:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, rng = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::SAM:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, sam = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::NIN:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, nin = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::DRG:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, drg = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::SMN:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, smn = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::BLU:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, blu = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::COR:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, cor = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::PUP:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, pup = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::DNC:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, dnc = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::SCH:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, sch = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::GEO:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, geo = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::RUN:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, run = ? WHERE charid = ? LIMIT 1");
+            case xi::Job::MON:
+                return db::Query("UPDATE char_jobs SET unlocked = ?, mon = ? WHERE charid = ? LIMIT 1");
+            default:
+                return std::nullopt;
+        }
+    }();
+
+    if (!query)
     {
         return;
     }
 
-    std::string fmtQuery = "";
-
-    switch (job)
-    {
-        case xi::Job::WAR:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, war = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::MNK:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, mnk = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::WHM:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, whm = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::BLM:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, blm = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::RDM:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, rdm = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::THF:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, thf = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::PLD:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, pld = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::DRK:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, drk = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::BST:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, bst = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::BRD:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, brd = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::RNG:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, rng = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::SAM:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, sam = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::NIN:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, nin = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::DRG:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, drg = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::SMN:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, smn = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::BLU:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, blu = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::COR:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, cor = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::PUP:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, pup = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::DNC:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, dnc = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::SCH:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, sch = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::GEO:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, geo = ? WHERE charid = ? LIMIT 1";
-            break;
-        case xi::Job::RUN:
-            fmtQuery = "UPDATE char_jobs SET unlocked = ?, run = ? WHERE charid = ? LIMIT 1";
-            break;
-        default:
-            fmtQuery = "";
-            break;
-    }
-
-    db::preparedStmt(fmtQuery, PChar->jobs.unlocked, PChar->jobs.job[static_cast<uint8>(job)], PChar->id);
+    db::preparedStmt(db::selected(*query), PChar->jobs.unlocked, PChar->jobs.job[static_cast<uint8>(job)], PChar->id);
 }
 
 void SaveCharExp(const CCharEntity* PChar, const xi::Job job)
@@ -5973,88 +6014,67 @@ void SaveCharExp(const CCharEntity* PChar, const xi::Job job)
         return;
     }
 
-    // Monstrosity exp data is handled elsewhere, bail out now
-    if (job == xi::Job::MON)
+    const auto query = [&]() -> Maybe<db::Query>
+    {
+        switch (job)
+        {
+            case xi::Job::WAR:
+                return db::Query("UPDATE char_exp SET war = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::MNK:
+                return db::Query("UPDATE char_exp SET mnk = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::WHM:
+                return db::Query("UPDATE char_exp SET whm = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::BLM:
+                return db::Query("UPDATE char_exp SET blm = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::RDM:
+                return db::Query("UPDATE char_exp SET rdm = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::THF:
+                return db::Query("UPDATE char_exp SET thf = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::PLD:
+                return db::Query("UPDATE char_exp SET pld = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::DRK:
+                return db::Query("UPDATE char_exp SET drk = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::BST:
+                return db::Query("UPDATE char_exp SET bst = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::BRD:
+                return db::Query("UPDATE char_exp SET brd = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::RNG:
+                return db::Query("UPDATE char_exp SET rng = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::SAM:
+                return db::Query("UPDATE char_exp SET sam = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::NIN:
+                return db::Query("UPDATE char_exp SET nin = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::DRG:
+                return db::Query("UPDATE char_exp SET drg = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::SMN:
+                return db::Query("UPDATE char_exp SET smn = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::BLU:
+                return db::Query("UPDATE char_exp SET blu = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::COR:
+                return db::Query("UPDATE char_exp SET cor = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::PUP:
+                return db::Query("UPDATE char_exp SET pup = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::DNC:
+                return db::Query("UPDATE char_exp SET dnc = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::SCH:
+                return db::Query("UPDATE char_exp SET sch = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::GEO:
+                return db::Query("UPDATE char_exp SET geo = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::RUN:
+                return db::Query("UPDATE char_exp SET run = ?, merits = ?, limits = ? WHERE charid = ?");
+            case xi::Job::MON:
+                return db::Query("UPDATE char_exp SET mon = ?, merits = ?, limits = ? WHERE charid = ?");
+            default:
+                return std::nullopt;
+        }
+    }();
+
+    if (!query)
     {
         return;
     }
 
-    std::string query = "";
-
-    switch (job)
-    {
-        case xi::Job::WAR:
-            query = "UPDATE char_exp SET war = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::MNK:
-            query = "UPDATE char_exp SET mnk = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::WHM:
-            query = "UPDATE char_exp SET whm = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::BLM:
-            query = "UPDATE char_exp SET blm = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::RDM:
-            query = "UPDATE char_exp SET rdm = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::THF:
-            query = "UPDATE char_exp SET thf = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::PLD:
-            query = "UPDATE char_exp SET pld = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::DRK:
-            query = "UPDATE char_exp SET drk = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::BST:
-            query = "UPDATE char_exp SET bst = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::BRD:
-            query = "UPDATE char_exp SET brd = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::RNG:
-            query = "UPDATE char_exp SET rng = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::SAM:
-            query = "UPDATE char_exp SET sam = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::NIN:
-            query = "UPDATE char_exp SET nin = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::DRG:
-            query = "UPDATE char_exp SET drg = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::SMN:
-            query = "UPDATE char_exp SET smn = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::BLU:
-            query = "UPDATE char_exp SET blu = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::COR:
-            query = "UPDATE char_exp SET cor = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::PUP:
-            query = "UPDATE char_exp SET pup = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::DNC:
-            query = "UPDATE char_exp SET dnc = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::SCH:
-            query = "UPDATE char_exp SET sch = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::GEO:
-            query = "UPDATE char_exp SET geo = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        case xi::Job::RUN:
-            query = "UPDATE char_exp SET run = ?, merits = ?, limits = ? WHERE charid = ?";
-            break;
-        default:
-            query = "";
-            break;
-    }
-
-    db::preparedStmt(query, PChar->jobs.exp[static_cast<uint8>(job)], PChar->PMeritPoints->GetMeritPoints(), PChar->PMeritPoints->GetLimitPoints(), PChar->id);
+    db::preparedStmt(db::selected(*query), PChar->jobs.exp[static_cast<uint8>(job)], PChar->PMeritPoints->GetMeritPoints(), PChar->PMeritPoints->GetLimitPoints(), PChar->id);
 }
 
 void SaveCharSkills(const CCharEntity* PChar, const uint8 skillID)
@@ -6247,7 +6267,7 @@ auto hasMogLockerAccess(const CCharEntity* PChar) -> bool
     return false;
 }
 
-uint8 getQuestStatus(CCharEntity* PChar, uint8 log, uint8 quest)
+auto getQuestStatus(CCharEntity* PChar, uint8 log, uint8 quest) -> uint8
 {
     uint8 current  = PChar->m_questLog[log].current[quest / 8] & (1 << (quest % 8));
     uint8 complete = PChar->m_questLog[log].complete[quest / 8] & (1 << (quest % 8));
@@ -6301,9 +6321,20 @@ void CheckUnarmedWeapon(CCharEntity* PChar)
 
     CItem* PSubslot = PChar->getEquip(SLOT_SUB);
 
-    // Main or sub job provides H2H skill, and sub slot is empty.
-    if ((battleutils::GetSkillRank(xi::SkillType::HandToHand, PChar->GetMJob()) > 0 || battleutils::GetSkillRank(xi::SkillType::HandToHand, PChar->GetSJob()) > 0) &&
-        (!PSubslot || !PSubslot->isType(ITEM_EQUIPMENT)))
+    const auto usesFists = [&]
+    {
+        // Only MNK species fight with fists.
+        if (PChar->m_PMonstrosity != nullptr)
+        {
+            return PChar->m_PMonstrosity->MainJob == xi::Job::MNK;
+        }
+
+        // Main or sub job provides H2H skill, and sub slot is empty.
+        return (battleutils::GetSkillRank(xi::SkillType::HandToHand, PChar->GetMJob()) > 0 || battleutils::GetSkillRank(xi::SkillType::HandToHand, PChar->GetSJob()) > 0) &&
+               (!PSubslot || !PSubslot->isType(ITEM_EQUIPMENT));
+    }();
+
+    if (usesFists)
     {
         PChar->m_Weapons[SLOT_MAIN] = xi::items::unarmedH2H();
         PChar->look.main            = 21; // The secret to H2H animations.  setModelId for UnarmedH2H didn't work.
@@ -6491,6 +6522,29 @@ void ClearTempItems(CCharEntity* PChar)
     Temp->Clear();
 }
 
+void LeaveParty(CCharEntity* PChar)
+{
+    if (PChar->PParty == nullptr)
+    {
+        return;
+    }
+
+    // A party of one leaves its alliance before it disbands.
+    if (PChar->PParty->m_PAlliance && PChar->PParty->HasOnlyOneMember())
+    {
+        if (PChar->PParty->m_PAlliance->hasOnlyOneParty())
+        {
+            PChar->PParty->m_PAlliance->dissolveAlliance();
+        }
+        else
+        {
+            PChar->PParty->m_PAlliance->removeParty(PChar->PParty);
+        }
+    }
+
+    PChar->PParty->RemoveMember(PChar);
+}
+
 void ReloadParty(CCharEntity* PChar)
 {
     TracyZoneScoped;
@@ -6540,6 +6594,13 @@ void ReloadParty(CCharEntity* PChar)
             }
 
             PParty->PushMember(PChar);
+
+            // A party saved before entering Monstrosity comes back here, after the job change.
+            if (!monstrosity::CanParty(PChar))
+            {
+                LeaveParty(PChar);
+                return;
+            }
 
             // Joins accepted on another process land here instead of CParty::AddMember
             if (PChar->isSeekingParty())
@@ -6632,7 +6693,7 @@ void RemoveSeekFlag(CCharEntity* PChar)
     PChar->pushPacket<CCharSyncPacket>(PChar);
 }
 
-bool IsAidBlocked(CCharEntity* PInitiator, CCharEntity* PTarget)
+auto IsAidBlocked(CCharEntity* PInitiator, CCharEntity* PTarget) -> bool
 {
     if (PTarget->getBlockingAid())
     {
@@ -6683,33 +6744,49 @@ void SetPoints(CCharEntity* PChar, const char* type, int32 amount)
 {
     TracyZoneScoped;
 
-    const auto it = charPointsQueries.find(type);
-    if (it == charPointsQueries.end())
+    const auto* queries = findCharPointsQueries(type);
+    if (queries == nullptr)
     {
         ShowErrorFmt("charutils::SetPoints: Invalid type {} for {}", type, PChar->getName());
         return;
     }
 
-    db::preparedStmt(it->second.update, amount, PChar->id);
+    // Strict mode refuses a value the column can't hold, so clamp it as a non-strict server would.
+    const auto value = static_cast<int32>(std::clamp<int64>(amount, queries->column.min, queries->column.max));
+    if (value != amount)
+    {
+        ShowWarningFmt("Clamped {} for {} from {} to {}", type, PChar->getName(), amount, value);
+    }
+
+    if (!db::preparedStmt(db::selected(queries->update), value, PChar->id))
+    {
+        ShowErrorFmt("Failed to save {} for {}", type, PChar->getName());
+    }
 
     if (strcmp(type, "spark_of_eminence") == 0)
     {
         PChar->pushPacket<GP_SERV_COMMAND_UNITY>(PChar);
     }
+
+    // Spending infamy can lower a Monipulator's rank.
+    if (strcmp(type, "infamy") == 0 && PChar->m_PMonstrosity != nullptr)
+    {
+        monstrosity::UpdateRank(PChar, value);
+    }
 }
 
-int32 GetPoints(CCharEntity* PChar, const char* type)
+auto GetPoints(CCharEntity* PChar, const char* type) -> int32
 {
     TracyZoneScoped;
 
-    const auto it = charPointsQueries.find(type);
-    if (it == charPointsQueries.end())
+    const auto* queries = findCharPointsQueries(type);
+    if (queries == nullptr)
     {
         ShowErrorFmt("charutils::GetPoints: Invalid type {} for {}", type, PChar->getName());
         return 0;
     }
 
-    const auto rset = db::preparedStmt(it->second.select, PChar->id);
+    const auto rset = db::preparedStmt(db::selected(queries->select), PChar->id);
     if (rset && rset->rowsCount() && rset->next())
     {
         return rset->get<int32>(0);
@@ -6718,18 +6795,22 @@ int32 GetPoints(CCharEntity* PChar, const char* type)
     return 0;
 }
 
-void LoadCharPointsQueries()
+void CheckCharPointsQueries()
 {
-    charPointsQueries.clear();
-    for (const auto& name : db::getTableColumnNames("char_points"))
+    const auto tableColumns = db::getTableColumnNames("char_points");
+    for (const auto& name : tableColumns)
     {
-        if (name != "charid")
+        if (name != "charid" && findCharPointsQueries(name) == nullptr)
         {
-            charPointsQueries.emplace(name,
-                                      CharPointsQueries{
-                                          .select = fmt::format("SELECT {} FROM char_points WHERE charid = ? LIMIT 1", name),
-                                          .update = fmt::format("UPDATE char_points SET {} = ? WHERE charid = ?", name),
-                                      });
+            ShowWarningFmt("char_points column {} has no query in char_points_queries.h and can't be read or written", name);
+        }
+    }
+
+    for (const auto& column : charPointsColumns)
+    {
+        if (std::ranges::find(tableColumns, column.name) == tableColumns.end())
+        {
+            ShowWarningFmt("char_points_queries.h names {}, which char_points doesn't have", column.name);
         }
     }
 }
@@ -6753,15 +6834,15 @@ void SetUnityLeader(CCharEntity* PChar, uint8 leaderID)
     db::preparedStmt("UPDATE char_profile SET unity_leader = ? WHERE charid = ?", PChar->profile.unity_leader, PChar->id);
 }
 
-std::string GetConquestPointsName(CCharEntity* PChar)
+auto GetConquestPointsName(CCharEntity* PChar) -> std::string
 {
     switch (PChar->profile.nation)
     {
-        case 0:
+        case xi::Nation::Sandoria:
             return "sandoria_cp";
-        case 1:
+        case xi::Nation::Bastok:
             return "bastok_cp";
-        case 2:
+        case xi::Nation::Windurst:
             return "windurst_cp";
         default:
             ShowError("Invalid nation received, returning nothing.");
@@ -6905,8 +6986,8 @@ auto HomePoint(CCharEntity* PChar, bool resetHPMP) -> bool
         PChar->health.mp = PChar->GetMaxMP();
 
         // Homepointing increases beastmen influence.
-        const REGION_TYPE deathRegion = PChar->loc.zone->GetRegionID();
-        if (deathRegion <= REGION_TYPE::TAVNAZIA &&
+        const xi::Region deathRegion = PChar->loc.zone->GetRegionID();
+        if (deathRegion <= xi::Region::TavnazianArchipelago &&
             PChar->GetMLevel() >= settings::get<uint8>("map.MINIMUM_LEVEL_CONQUEST_INFUENCE_LOSS"))
         {
             conquest::AddPlayerHomepoints(1, deathRegion);
@@ -6925,7 +7006,7 @@ auto HomePoint(CCharEntity* PChar, bool resetHPMP) -> bool
     return SendToZone(PChar, PChar->loc.destination);
 }
 
-bool AddWeaponSkillPoints(CCharEntity* PChar, SLOTTYPE slotid, int wspoints)
+auto AddWeaponSkillPoints(CCharEntity* PChar, SLOTTYPE slotid, int wspoints) -> bool
 {
     TracyZoneScoped;
 
@@ -6947,7 +7028,7 @@ bool AddWeaponSkillPoints(CCharEntity* PChar, SLOTTYPE slotid, int wspoints)
     return false;
 }
 
-int32 GetCharVar(CCharEntity* PChar, const std::string& var)
+auto GetCharVar(CCharEntity* PChar, const std::string& var) -> int32
 {
     if (PChar == nullptr)
     {
@@ -6985,7 +7066,7 @@ void SetCharVar(CCharEntity* PChar, const std::string& var, int32 value, uint32 
     return PChar->setCharVar(var, value, expiry);
 }
 
-int32 ClearCharVarsWithPrefix(CCharEntity* PChar, const std::string& prefix)
+auto ClearCharVarsWithPrefix(CCharEntity* PChar, const std::string& prefix) -> int32
 {
     if (PChar == nullptr)
     {
@@ -7132,7 +7213,7 @@ auto getWideScanRange(xi::Job job, uint8 level) -> uint16
     }
 }
 
-uint16 getWideScanRange(CCharEntity* PChar)
+auto getWideScanRange(CCharEntity* PChar) -> uint16
 {
     // Get maximum widescan range from main job or sub job
     return std::max(getWideScanRange(PChar->GetMJob(), PChar->GetMLevel()), getWideScanRange(PChar->GetSJob(), PChar->GetSLevel()));
@@ -7154,7 +7235,7 @@ void SendClearTimerPacket(CCharEntity* PChar)
     PChar->pushPacket<GP_SERV_COMMAND_BATTLEFIELD>();
 }
 
-earth_time::time_point getTraverserEpoch(CCharEntity* PChar)
+auto getTraverserEpoch(CCharEntity* PChar) -> earth_time::time_point
 {
     TracyZoneScoped;
 
@@ -7175,7 +7256,7 @@ void setTraverserEpoch(CCharEntity* PChar)
     db::preparedStmt("UPDATE char_unlocks SET traverser_start = CURRENT_TIMESTAMP() WHERE charid = ?", PChar->id);
 }
 
-uint32 getClaimedTraverserStones(CCharEntity* PChar)
+auto getClaimedTraverserStones(CCharEntity* PChar) -> uint32
 {
     TracyZoneScoped;
 
@@ -7202,7 +7283,7 @@ void setClaimedTraverserStones(CCharEntity* PChar, uint16 stoneTotal)
     db::preparedStmt("UPDATE char_unlocks SET traverser_claimed = ? WHERE charid = ?", stoneTotal, PChar->id);
 }
 
-uint32 getAvailableTraverserStones(CCharEntity* PChar)
+auto getAvailableTraverserStones(CCharEntity* PChar) -> uint32
 {
     TracyZoneScoped;
 
@@ -7333,7 +7414,7 @@ void WriteHistory(const CCharEntity* PChar)
         PChar->m_charHistory.distanceTravelled);
 }
 
-uint8 getMaxItemLevel(CCharEntity* PChar)
+auto getMaxItemLevel(CCharEntity* PChar) -> uint8
 {
     uint8 maxItemLevel = 0;
 
@@ -7350,7 +7431,7 @@ uint8 getMaxItemLevel(CCharEntity* PChar)
     return maxItemLevel;
 }
 
-uint8 getItemLevelDifference(CCharEntity* PChar)
+auto getItemLevelDifference(CCharEntity* PChar) -> uint8
 {
     float itemLevelDiff = 0;
     uint8 highestItem   = 0;
@@ -7384,7 +7465,7 @@ uint8 getItemLevelDifference(CCharEntity* PChar)
     return floor(itemLevelDiff);
 }
 
-uint8 getMainhandItemLevel(CCharEntity* PChar)
+auto getMainhandItemLevel(CCharEntity* PChar) -> uint8
 {
     CItemEquipment* PItem = PChar->getEquip(SLOTTYPE::SLOT_MAIN);
 
@@ -7397,7 +7478,7 @@ uint8 getMainhandItemLevel(CCharEntity* PChar)
 }
 
 // Return Ranged Weapon Item Level; If ranged slot exists use that, else use Ammo
-uint8 getRangedItemLevel(CCharEntity* PChar)
+auto getRangedItemLevel(CCharEntity* PChar) -> uint8
 {
     CItemEquipment* PItem = PChar->getEquip(SLOTTYPE::SLOT_RANGED);
     if (PItem)
@@ -7414,7 +7495,7 @@ uint8 getRangedItemLevel(CCharEntity* PChar)
     return 0;
 }
 
-bool hasEntitySpawned(CCharEntity* PChar, CBaseEntity* entity)
+auto hasEntitySpawned(CCharEntity* PChar, CBaseEntity* entity) -> bool
 {
     SpawnIDList_t* spawnlist = nullptr;
 
@@ -7431,7 +7512,7 @@ bool hasEntitySpawned(CCharEntity* PChar, CBaseEntity* entity)
     {
         spawnlist = &PChar->SpawnNPCList;
     }
-    else if (entity->objtype == TYPE_PC)
+    else if (dynamic_cast<const CCharEntity*>(entity) != nullptr)
     {
         spawnlist = &PChar->SpawnPCList;
     }
@@ -7451,7 +7532,7 @@ bool hasEntitySpawned(CCharEntity* PChar, CBaseEntity* entity)
     return spawnlist->find(entity->id) != spawnlist->end();
 }
 
-uint32 getCharIdFromName(const std::string& name)
+auto getCharIdFromName(const std::string& name) -> uint32
 {
     TracyZoneScoped;
 
@@ -7464,7 +7545,7 @@ uint32 getCharIdFromName(const std::string& name)
     return 0;
 }
 
-uint32 getAccountIdFromName(const std::string& name)
+auto getAccountIdFromName(const std::string& name) -> uint32
 {
     TracyZoneScoped;
 
@@ -7594,6 +7675,13 @@ void removeCharFromZone(CCharEntity* PChar)
             PChar->resetPetZoningInfo();
         }
 
+        // accepting party requests does not survive a logout
+        if (PChar->playerConfig.RecruitFlg)
+        {
+            PChar->playerConfig.RecruitFlg = false;
+            SavePlayerSettings(PChar);
+        }
+
         PChar->PSession->shuttingDown = 1;
         db::preparedStmt("UPDATE char_stats SET zoning = 0 WHERE charid = ?", PChar->id);
     }
@@ -7620,9 +7708,10 @@ void removeCharFromZone(CCharEntity* PChar)
 
 void updateSession(MapSession* PSession, CCharEntity* PChar, CZone* currentZone)
 {
-    db::preparedStmt("UPDATE accounts_sessions SET targid = ?, server_addr = ?, client_port = ?, last_zoneout_time = 0 WHERE charid = ? LIMIT 1",
+    db::preparedStmt("UPDATE accounts_sessions SET targid = ?, server_addr = ?, client_addr = ?, client_port = ?, last_zoneout_time = 0 WHERE charid = ? LIMIT 1",
                      PChar->targid,
                      currentZone->GetIP(),
+                     PSession->client_ipp.getIP(),
                      PSession->client_ipp.getPort(),
                      PChar->id);
 }
@@ -7642,22 +7731,36 @@ void loadDeathTimestamp(CCharEntity* PChar)
     }
 }
 
-bool isOrchestrionPlaced(CCharEntity* PChar)
+auto IsHomeNation(const xi::Nation nation, const xi::Region region) -> bool
+{
+    switch (region)
+    {
+        case xi::Region::Sandoria:
+            return nation == xi::Nation::Sandoria;
+        case xi::Region::Bastok:
+            return nation == xi::Nation::Bastok;
+        case xi::Region::Windurst:
+            return nation == xi::Nation::Windurst;
+        default:
+            return false;
+    }
+}
+
+auto isOrchestrionPlaced(CCharEntity* PChar) -> bool
 {
     for (auto safeContainerId : { LOC_MOGSAFE, LOC_MOGSAFE2 })
     {
-        CItemContainer* PContainer = PChar->getStorage(safeContainerId);
-        for (int slotIndex = 1; slotIndex <= PContainer->GetSize(); ++slotIndex)
-        {
-            CItem* PContainerItem = PContainer->GetItem(slotIndex);
-            if (PContainerItem != nullptr && PContainerItem->isType(ITEM_FURNISHING))
+        auto* PContainer = PChar->getStorage(safeContainerId);
+
+        const auto* POrchestrion = PContainer->FindItem(
+            [](CItem* PItem)
             {
-                CItemFurnishing* PFurniture = static_cast<CItemFurnishing*>(PContainerItem);
-                if (PFurniture->isInstalled() && PFurniture->getID() == 426)
-                {
-                    return true;
-                }
-            }
+                return PItem->isType(ITEM_FURNISHING) && PItem->getID() == 426 && static_cast<CItemFurnishing*>(PItem)->isInstalled();
+            });
+
+        if (POrchestrion)
+        {
+            return true;
         }
     }
 
@@ -7666,16 +7769,38 @@ bool isOrchestrionPlaced(CCharEntity* PChar)
 
 void updateMannequins(CCharEntity* PChar)
 {
+    auto* POwner = PChar->moghouse().host();
+    if (POwner == nullptr)
+    {
+        return;
+    }
+
     for (auto safeContainerId : { LOC_MOGSAFE, LOC_MOGSAFE2 })
     {
-        CItemContainer* PContainer = PChar->getStorage(safeContainerId);
-        for (int slotIndex = 1; slotIndex <= PContainer->GetSize(); ++slotIndex)
-        {
-            CItem* PContainerItem = PContainer->GetItem(slotIndex);
-            if (PContainerItem != nullptr && PContainerItem->isType(ITEM_FURNISHING))
+        // Visitors have the owner's installed furniture at slots 1..N, see SendInventory
+        uint8 visitorSlotID = 1;
+        auto* PContainer    = POwner->getStorage(safeContainerId);
+        PContainer->ForEachItem(
+            [&](CItem* PItem)
             {
-                auto* PFurnishing = static_cast<CItemFurnishing*>(PContainerItem);
-                if (PFurnishing->isInstalled() && PFurnishing->isMannequin())
+                if (!PItem->isType(ITEM_FURNISHING))
+                {
+                    return;
+                }
+
+                auto* PFurnishing = static_cast<CItemFurnishing*>(PItem);
+                if (!PFurnishing->isInstalled())
+                {
+                    return;
+                }
+
+                uint8 slotID = PItem->getSlotID();
+                if (POwner != PChar)
+                {
+                    slotID = visitorSlotID++;
+                }
+
+                if (PFurnishing->isMannequin())
                 {
                     auto& mannequin = PFurnishing->exdata<Exdata::Mannequin>();
 
@@ -7684,14 +7809,13 @@ void updateMannequins(CCharEntity* PChar)
                         ShowWarning("Invalid Mannequin placed (race of 0 in exdata, when races start at 1). It will be unusable.");
                     }
 
-                    PChar->pushPacket<GP_SERV_COMMAND_ITEM_SUBCONTAINER>(PChar, safeContainerId, slotIndex, mannequin);
+                    PChar->pushPacket<GP_SERV_COMMAND_ITEM_SUBCONTAINER>(POwner, safeContainerId, slotID, mannequin);
                 }
-            }
-        }
+            });
     }
 }
 
-bool raceChange(CCharEntity* PChar, CharRace newRace, CharFace newFace, CharSize newSize)
+auto raceChange(CCharEntity* PChar, CharRace newRace, CharFace newFace, CharSize newSize) -> bool
 {
     if (!PChar)
     {
@@ -7738,24 +7862,24 @@ void ApplyAbilityRecast(CCharEntity* PChar, const CAbility* PAbility, const Char
 {
     if (charge)
     {
-        PChar->PRecastContainer->Add(RECAST_ABILITY, PAbility->getRecastId(), recastTime, baseChargeTime, charge->maxCharges);
+        PChar->PRecastContainer->Add(xi::RecastType::Ability, PAbility->getRecastId(), recastTime, baseChargeTime, charge->maxCharges);
     }
     else
     {
-        PChar->PRecastContainer->Add(RECAST_ABILITY, PAbility->getRecastId(), recastTime);
+        PChar->PRecastContainer->Add(xi::RecastType::Ability, PAbility->getRecastId(), recastTime);
     }
 
     const auto recastId = PAbility->getRecastId();
-    if (settings::get<bool>("map.BLOOD_PACT_SHARED_TIMER") && (recastId == Recast::BloodPactRage || recastId == Recast::BloodPactWard))
+    if (settings::get<bool>("map.BLOOD_PACT_SHARED_TIMER") && (recastId == xi::Recast::BloodPactRage || recastId == xi::Recast::BloodPactWard))
     {
-        PChar->PRecastContainer->Add(RECAST_ABILITY, (recastId == Recast::BloodPactRage ? Recast::BloodPactWard : Recast::BloodPactRage), recastTime);
+        PChar->PRecastContainer->Add(xi::RecastType::Ability, (recastId == xi::Recast::BloodPactRage ? xi::Recast::BloodPactWard : xi::Recast::BloodPactRage), recastTime);
     }
 
     // Yonin (recastId 146) and Innin share a server-side timer via the SQL recastId update.
     // Also add Innin's original client-facing recast ID (147) so the client greys out Innin.
-    if (recastId == static_cast<Recast>(146))
+    if (recastId == static_cast<xi::Recast>(146))
     {
-        PChar->PRecastContainer->Add(RECAST_ABILITY, static_cast<Recast>(147), recastTime);
+        PChar->PRecastContainer->Add(xi::RecastType::Ability, static_cast<xi::Recast>(147), recastTime);
     }
 
     PChar->pushPacket<GP_SERV_COMMAND_ABIL_RECAST>(PChar);

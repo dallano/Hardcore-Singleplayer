@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -19,8 +19,7 @@
 ===========================================================================
 */
 
-#ifndef _CITEMUSABLE_H
-#define _CITEMUSABLE_H
+#pragma once
 
 #include "common/cbasetypes.h"
 
@@ -32,20 +31,23 @@ class CItemUsable : public CItem
 public:
     CItemUsable(uint16);
     CItemUsable(const CItemUsable& other);
-    virtual ~CItemUsable();
+    auto operator=(const CItemUsable&) -> CItemUsable& = delete;
+    CItemUsable(CItemUsable&&)                         = delete;
+    auto operator=(CItemUsable&&) -> CItemUsable&      = delete;
+    ~CItemUsable() override;
 
-    timer::duration   getUseDelay() const;
-    auto              getCurrentCharges() const -> uint8;
-    uint8             getMaxCharges() const;
-    auto              getAnimationID() const -> ActionAnimation;
-    timer::duration   getAnimationTime() const;
-    timer::duration   getActivationTime() const;
-    uint16            getValidTarget() const;
-    timer::duration   getReuseTime();
-    timer::duration   getReuseDelay() const;
-    timer::time_point getLastUseTime();
-    timer::time_point getNextUseTime();
-    uint16            getAoE() const;
+    auto getUseDelay() const -> timer::duration;
+    auto getCurrentCharges() const -> uint8;
+    auto getMaxCharges() const -> uint8;
+    auto getAnimationID() const -> ActionAnimation;
+    auto getAnimationTime() const -> timer::duration;
+    auto getActivationTime() const -> timer::duration;
+    auto getValidTarget() const -> uint16;
+    auto getReuseTime() -> timer::duration;
+    auto getReuseDelay() const -> timer::duration;
+    auto getLastUseTime() -> timer::time_point;
+    auto getNextUseTime() -> timer::time_point;
+    auto getAoE() const -> uint16;
 
     void setUseDelay(timer::duration UseDelay);
     void setCurrentCharges(uint8 CurrCharges);
@@ -61,15 +63,13 @@ public:
 
 private:
     timer::duration   m_UseDelay;
-    uint8             m_MaxCharges;
-    uint16            m_Animation;
+    uint8             m_MaxCharges{};
+    uint16            m_Animation{};
     timer::duration   m_AnimationTime;
     timer::duration   m_ActivationTime;
-    uint16            m_ValidTarget;
+    uint16            m_ValidTarget{};
     timer::duration   m_ReuseDelay;
     timer::time_point m_AssignTime;
     timer::time_point m_LastUseTime;
-    uint16            m_AoE;
+    uint16            m_AoE{};
 };
-
-#endif

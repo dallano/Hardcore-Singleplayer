@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -29,20 +29,20 @@ class CBattleEntity;
 class CMobSkillState : public CState
 {
 public:
-    CMobSkillState(xi::Badge<CState>, CBattleEntity* PEntity, const EntityId& target, uint16 wsid, Maybe<timer::duration> castTimeOverride);
+    CMobSkillState(xi::Badge<CState>, CBattleEntity* PEntity, const EntityId& target, uint16 wsid, Maybe<timer::duration> castTimeOverride, Maybe<uint16> tpCostOverride = std::nullopt);
 
     auto init() -> StateErrorOr<void> override;
+
+    auto CanChangeState() -> bool override;
+    auto CanFollowPath() -> bool override;
+    auto CanInterrupt() -> bool override;
+    void Cleanup(timer::time_point tick) override;
 
     auto GetSkill() const -> CMobSkill*;
     auto GetSpentTP() const -> int16;
 
 protected:
-    auto CanChangeState() -> bool override;
-    auto CanFollowPath() -> bool override;
-    auto CanInterrupt() -> bool override;
-
     auto Update(timer::time_point tick) -> bool override;
-    void Cleanup(timer::time_point tick) override;
     void SpendCost();
 
 private:
@@ -51,6 +51,7 @@ private:
 
     const uint16                 m_wsid;
     const Maybe<timer::duration> m_castTimeOverride;
+    const Maybe<uint16>          m_tpCostOverride;
     std::unique_ptr<CMobSkill>   m_PSkill;
     timer::time_point            m_finishTime;
     timer::duration              m_castTime{};

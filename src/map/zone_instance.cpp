@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -28,7 +28,7 @@
 #include "utils/charutils.h"
 #include "utils/zoneutils.h"
 
-CZoneInstance::CZoneInstance(Scheduler& scheduler, MapConfig config, xi::ZoneId ZoneID, REGION_TYPE RegionID, CONTINENT_TYPE ContinentID, uint8 levelRestriction, const std::optional<xi::data::ZoneSettings>& settings)
+CZoneInstance::CZoneInstance(Scheduler& scheduler, MapConfig config, const xi::ZoneId ZoneID, const xi::Region RegionID, const xi::Continent ContinentID, const uint8 levelRestriction, const std::optional<xi::data::ZoneSettings>& settings)
 : CZone(scheduler, config, ZoneID, RegionID, ContinentID, levelRestriction, settings)
 {
     TracyZoneScoped;
@@ -39,7 +39,7 @@ CZoneInstance::~CZoneInstance()
     TracyZoneScoped;
 }
 
-CCharEntity* CZoneInstance::GetCharByName(const std::string& name)
+auto CZoneInstance::GetCharByName(const std::string& name) -> CCharEntity*
 {
     TracyZoneScoped;
 
@@ -55,7 +55,7 @@ CCharEntity* CZoneInstance::GetCharByName(const std::string& name)
     return PEntity;
 }
 
-CCharEntity* CZoneInstance::GetCharByID(uint32 id)
+auto CZoneInstance::GetCharByID(uint32 id) -> CCharEntity*
 {
     TracyZoneScoped;
 
@@ -71,7 +71,7 @@ CCharEntity* CZoneInstance::GetCharByID(uint32 id)
     return PEntity;
 }
 
-CBaseEntity* CZoneInstance::GetEntity(uint16 targid, uint8 filter)
+auto CZoneInstance::GetEntity(uint16 targid, uint8 filter) -> CBaseEntity*
 {
     TracyZoneScoped;
 
@@ -426,9 +426,8 @@ auto CZoneInstance::ZoneServer(timer::time_point tick) -> Task<void>
         instancesByRun_.erase(PInstance->runId());
 
         m_InstanceList.erase(
-            std::find_if(
-                m_InstanceList.begin(),
-                m_InstanceList.end(),
+            std::ranges::find_if(
+                m_InstanceList,
                 [&PInstance](const auto& el)
                 {
                     return el.get() == PInstance;
@@ -599,7 +598,7 @@ void CZoneInstance::ForEachAllyInstance(CBaseEntity* PEntity, FnRef<void(CMobEnt
     }
 }
 
-CInstance* CZoneInstance::CreateInstance(uint32 instanceid)
+auto CZoneInstance::CreateInstance(uint32 instanceid) -> CInstance*
 {
     TracyZoneScoped;
 

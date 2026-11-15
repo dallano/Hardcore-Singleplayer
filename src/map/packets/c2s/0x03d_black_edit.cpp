@@ -21,6 +21,7 @@
 
 #include "0x03d_black_edit.h"
 
+#include "packets/c2s/validation.h"
 #include "packets/s2c/0x042_black_edit.h"
 #include "utils/blacklistutils.h"
 #include "utils/charutils.h"
@@ -44,7 +45,7 @@ auto GP_CLI_COMMAND_BLACK_EDIT::validate(MapSession* PSession, const CCharEntity
 
 void GP_CLI_COMMAND_BLACK_EDIT::process(MapSession* PSession, CCharEntity* PChar) const
 {
-    const auto name = db::escapeString(asStringFromUntrustedSource(this->Data.Name, 15));
+    const auto name = asStringFromUntrustedSource(this->Data.Name, 15);
 
     const auto [charid, accid] = charutils::getCharIdAndAccountIdFromName(name);
     if (!charid)

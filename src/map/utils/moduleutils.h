@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2021 LandSandBoat Dev Teams
@@ -19,16 +19,22 @@
 ===========================================================================
 */
 
-#ifndef _MODULEUTILS_H
-#define _MODULEUTILS_H
+#pragma once
 
+#include "common/macros.h"
 #include "lua/luautils.h"
 
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Forward declare
+class CBasicPacket;
+class CCharEntity;
 class CPPModule;
+class IPP;
+struct MapSession;
 
 namespace moduleutils
 {
@@ -48,6 +54,8 @@ public:
 
     virtual ~CPPModule() = default;
 
+    DISALLOW_COPY_AND_MOVE(CPPModule);
+
     // Required
     virtual void OnInit() = 0;
 
@@ -64,7 +72,7 @@ public:
     };
 
     template <typename T>
-    static T* Register()
+    static auto Register() -> T*
     {
         return new T();
     };
@@ -115,9 +123,6 @@ void CleanupLuaModules();
 void ClearLuaModuleRegistries();
 void TryApplyLuaModules(const std::vector<std::string>& parts, bool isReload = false);
 void TryApplyRemainingLuaModules();
-auto GetDataModules(const std::string_view name, const std::string_view extension) -> std::vector<std::string>;
 void ReportLuaModuleUsage();
 
 }; // namespace moduleutils
-
-#endif // _MODULEUTILS_H

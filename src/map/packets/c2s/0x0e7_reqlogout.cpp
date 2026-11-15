@@ -22,12 +22,13 @@
 #include "0x0e7_reqlogout.h"
 
 #include "entities/char_entity.h"
+#include "packets/c2s/validation.h"
 #include "status_effect_container.h"
 
 auto GP_CLI_COMMAND_REQLOGOUT::validate(MapSession* PSession, const CCharEntity* PChar) const -> PacketValidationResult
 {
     return PacketValidator(PChar)
-        .blockedBy({ BlockedState::InEvent, BlockedState::AbnormalStatus, BlockedState::Crafting, BlockedState::PreventAction })
+        .blockedBy({ BlockedState::InEvent, BlockedState::AbnormalStatus, BlockedState::Crafting, BlockedState::Fishing, BlockedState::PreventAction })
         .oneOf<GP_CLI_COMMAND_REQLOGOUT_MODE>(this->Mode)
         .oneOf<GP_CLI_COMMAND_REQLOGOUT_KIND>(this->Kind);
 }

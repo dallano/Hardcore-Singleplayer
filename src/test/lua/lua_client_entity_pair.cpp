@@ -25,15 +25,18 @@
 #include "map/entities/char_entity.h"
 #include "map/item_container.h"
 #include "map/items/item.h"
+#include "map/linkshell.h"
 #include "map/lua/lua_base_entity.h"
 #include "map/lua/sol_bindings.h"
 #include "map/utils/charutils.h"
 #include "map/zone.h"
 #include "map_engine.h"
 #include "map_networking.h"
+#include "mock_socket.h"
 #include "test/lua/lua_simulation.h"
 #include "test_char.h"
 #include "test_common.h"
+#include "test_network_client.h"
 
 // A test player that combines client and player entity functionality
 // Common test patterns are exposed as properties
@@ -47,17 +50,25 @@ CLuaClientEntityPair::CLuaClientEntityPair(std::unique_ptr<TestChar> testChar, C
 
 CLuaClientEntityPair::~CLuaClientEntityPair()
 {
-    testChar_->clearPackets();
-
-    if (testChar_->entity()->isInEvent())
+    // A networked client can end its test between zones, after the server freed the char
+    if (testChar_->entity() != nullptr)
     {
-        ShowErrorFmt("Player was in event {} while logging out in {}",
-                     testChar_->entity()->currentEvent->eventId,
-                     testChar_->entity()->loc.zone->getName());
+        testChar_->clearPackets();
+
+        if (testChar_->entity()->isInEvent())
+        {
+            ShowErrorFmt("Player was in event {} while logging out in {}",
+                         testChar_->entity()->currentEvent->eventId,
+                         testChar_->entity()->loc.zone->getName());
+        }
     }
 
-    testChar_->session()->blowfish.status = BLOWFISH_PENDING_ZONE;
-    engine_->networking().sessions().destroySession(testChar_->session());
+    // A networked logout already freed the session
+    if (testChar_->session() != nullptr)
+    {
+        testChar_->session()->blowfish.status = BLOWFISH_PENDING_ZONE;
+        engine_->networking().sessions().destroySession(testChar_->session());
+    }
 }
 
 /************************************************************************
@@ -70,6 +81,12 @@ CLuaClientEntityPair::~CLuaClientEntityPair()
 void CLuaClientEntityPair::tick()
 {
     TracyZoneScoped;
+
+    // A networked client only moves when the test exchanges datagrams
+    if (networkClient_)
+    {
+        return;
+    }
 
     testChar_->session()->tapLastUpdate();
     packets().parseIncoming();
@@ -171,6 +188,19 @@ auto CLuaClientEntityPair::isPendingZone() const -> bool
 auto CLuaClientEntityPair::getSearchMessage() const -> std::string
 {
     return testChar_->entity()->search.message;
+}
+
+/************************************************************************
+ *  Function: getLinkshellId()
+ *  Purpose : Returns the linkshell id in slot 1 or 2, 0 if none
+ *  Example : assert(player:getLinkshellId(1) ~= 0)
+ ************************************************************************/
+
+auto CLuaClientEntityPair::getLinkshellId(const uint8 lsNum) const -> uint32
+{
+    const auto* PChar      = testChar_->entity();
+    const auto* PLinkshell = lsNum == 2 ? PChar->PLinkshell2 : PChar->PLinkshell1;
+    return PLinkshell ? PLinkshell->getID() : 0;
 }
 
 /************************************************************************
@@ -352,6 +382,39 @@ auto CLuaClientEntityPair::packets() -> CLuaClientEntityPairPackets
     return CLuaClientEntityPairPackets(this);
 }
 
+/************************************************************************
+ *  Property: network
+ *  Purpose : Retrieve the network helper
+ *  Example : player.network:zoneIn()
+ *  Notes   : Moves the player onto real datagrams for the rest of the test
+ ************************************************************************/
+
+auto CLuaClientEntityPair::network() -> CLuaClientEntityPairNetwork
+{
+    return CLuaClientEntityPairNetwork(this);
+}
+
+auto CLuaClientEntityPair::networkClient() -> TestNetworkClient&
+{
+    if (!networkClient_)
+    {
+        auto* session = testChar_->session();
+        session->initBlowfish();
+
+        auto& socket   = static_cast<MockSocket&>(engine_->networking().socket());
+        networkClient_ = std::make_unique<TestNetworkClient>(engine_->networking(), socket, testChar_->ipp(), testChar_->charId(), session->blowfish);
+    }
+
+    return *networkClient_;
+}
+
+// The server frees the char at zone-out and loads a new one at zone-in, and a logout frees the session too
+void CLuaClientEntityPair::refreshEntity()
+{
+    testChar_->setSession(engine_->networking().sessions().getSessionByCharId(testChar_->charId()));
+    setEntity(testChar_->entity());
+}
+
 auto CLuaClientEntityPair::testChar() const -> TestChar*
 {
     return testChar_.get();
@@ -375,6 +438,7 @@ void CLuaClientEntityPair::Register()
     SOL_REGISTER("gotoMogHouse", CLuaClientEntityPair::gotoMogHouse);
     SOL_REGISTER("isPendingZone", CLuaClientEntityPair::isPendingZone);
     SOL_REGISTER("getSearchMessage", CLuaClientEntityPair::getSearchMessage);
+    SOL_REGISTER("getLinkshellId", CLuaClientEntityPair::getLinkshellId);
     SOL_REGISTER("getItemInvSlot", CLuaClientEntityPair::getItemInvSlot);
     SOL_REGISTER("claimAndKillMob", CLuaClientEntityPair::claimAndKillMob);
     SOL_REGISTER("claimAndKillMobs", CLuaClientEntityPair::claimAndKillMobs);
@@ -383,4 +447,5 @@ void CLuaClientEntityPair::Register()
     SOL_READONLY("events", CLuaClientEntityPair::events);
     SOL_READONLY("entities", CLuaClientEntityPair::entities);
     SOL_READONLY("packets", CLuaClientEntityPair::packets);
+    SOL_READONLY("network", CLuaClientEntityPair::network);
 }

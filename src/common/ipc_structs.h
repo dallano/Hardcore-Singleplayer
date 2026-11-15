@@ -40,6 +40,7 @@ namespace ipc
 
 struct EmptyStruct
 {
+    uint8 unused{}; // glaze rejects an aggregate with no members
 };
 
 struct AccountLogin
@@ -135,8 +136,7 @@ struct ChatMessageAssist
     CHAT_MESSAGE_TYPE messageType{ MESSAGE_NA_ASSIST };
 };
 
-// NOTE: Remember some external tools like announce.py rely on this struct layout.
-// If you change it, please update the tools too.
+// NOTE: tools/announce.py builds this message by field name. Rename a field and update it too.
 struct ChatMessageServerMessage
 {
     uint32            senderId{};
@@ -175,6 +175,17 @@ struct PartyInviteResponse
     uint8  inviteAnswer{};
 };
 
+struct PartyRequest
+{
+    uint32      recipientId{};
+    uint32      requesterId{};
+    uint16      requesterTargId{};
+    xi::ZoneId  requesterZoneId{};
+    std::string requesterName{};
+    uint16      requesterRace{};
+    uint8       kind{};
+};
+
 struct PartyReload
 {
     uint32 partyId{};
@@ -202,7 +213,10 @@ struct PlayerKick
 
 struct MessageStandard
 {
-    uint32      recipientId{};
+    uint32 recipientId{};
+    // MsgStd mirrors the client's message table, where 0 duplicates CouldNotEnter, so it has no None
+    // member. The sender always sets this field.
+    // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization): Placeholder until the sender sets it.
     MsgStd      message{};
     uint32      param0{};
     uint32      param1{};
@@ -212,6 +226,9 @@ struct MessageStandard
 struct MessageSystem
 {
     uint32 recipientId{};
+    // MsgStd mirrors the client's message table, where 0 duplicates CouldNotEnter, so it has no None
+    // member. The sender always sets this field.
+    // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization): Placeholder until the sender sets it.
     MsgStd message{};
     uint32 param0{};
     uint32 param1{};

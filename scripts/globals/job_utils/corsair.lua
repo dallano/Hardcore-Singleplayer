@@ -545,10 +545,9 @@ local function applyCorsairEffect(caster, target, abilityId, power, subPower)
     local addSlot     = nil
     local addSilent   = true
 
-    -- Upgrading an existing roll: Preserve the existing effect's slot and remaining duration.
+    -- Upgrading an existing roll: Preserve the existing effect's slot
     if upgradeEffect then
         target:delStatusEffectSilent(effectId)
-        addDuration = math.floor(upgradeEffect:getTimeRemaining() / 1000)
         addSlot     = upgradeEffect:getEffectSlot()
 
     -- New roll when there is a free slot: Use the lowest available slot and the full duration.
@@ -769,6 +768,19 @@ xi.job_utils.corsair.applyRoll = function(caster, target, inAbility, total, isDo
     local effectpower = total >= 12 and rollInfo.bustPower or rollInfo.powers[total]    -- Get roll or bust power values
     local enhanceMod  = rollEnhanceMods[abilityId]                                      -- Check for roll enhancement gear mod specific to the rolled ability
     local doBonus     = enhanceMod and math.randomInt(1, 100) <= caster:getMod(enhanceMod) -- Chance to enhance roll based on gear mod
+    local effect      = target:getStatusEffect(rollInfo.effect)
+
+    -- Check to see if the double up or new roll applies to us
+    -- if caster == target, then we will always be able to apply to ourselves
+    -- but otherwise only the originator of the roll can double up or re-apply (such as fold and reroll)
+    if
+        effect and
+        caster:getID() ~= target:getID() and
+        caster:getID() ~= effect:getSourceTypeParam()
+    then
+        currentAbility:setMsg(xi.msg.basic.NO_EFFECT)
+        return 0 -- Packet on retail shows this param is always zero here when it rolls no effect in this situation
+    end
 
     -- Apply roll bonus if matching job or gear mod triggers
     if
@@ -786,9 +798,9 @@ xi.job_utils.corsair.applyRoll = function(caster, target, inAbility, total, isDo
     local actorLevel  = utils.getActiveJobLevel(caster, xi.job.COR)
     local targetLevel = target:getMainLvl()
 
-    -- Level correction.
+    -- Level correction. Fractions are rounded up.
     if actorLevel < targetLevel then
-        effectpower = effectpower * actorLevel / targetLevel
+        effectpower = math.ceil(effectpower * actorLevel / targetLevel)
     end
 
     caster:setLocalVar('corsairApplyingRoll', 1)
@@ -1011,12 +1023,15 @@ xi.job_utils.corsair.useElementalShot = function(actor, target, ability, action)
     target:updateClaim(actor)
 
     -- Calculate resist rate.
+    -- +75~ bonus macc on both COR main and COR sub relative to Marksmanship
+    -- dSTAT is confirmed AGI vs AGI
     local params =
     {
         skillType      = xi.skill.MARKSMANSHIP,
         magicalElement = data.element,
         actorStat      = xi.mod.AGI,
-        bonusAcc       = actor:getMerit(xi.merit.QUICK_DRAW_ACCURACY) + actor:getMod(xi.mod.QUICK_DRAW_MACC),
+        targetStat     = xi.mod.AGI,
+        bonusAcc       = 75 + actor:getMerit(xi.merit.QUICK_DRAW_ACCURACY) + actor:getMod(xi.mod.QUICK_DRAW_MACC),
     }
     local resist   = xi.combat.magicHitRate.calculateResistRate(actor, target, params)
 
@@ -1131,17 +1146,10 @@ end
 
 -- TODO: Binding does not exist, implement this (old code remains)
 xi.job_utils.corsair.useCuttingCards = function(caster, target, ability, action)
-    if caster:getID() == target:getID() then
-        local roll = math.randomInt(1, 6)
+    local total = math.randomInt(1, 6)
 
-        caster:setLocalVar('corsairRollTotal', roll)
-        action:info(caster:getID(), roll)
-    end
-
-    local total = caster:getLocalVar('corsairRollTotal')
-
-    ability:setMsg(435 + math.floor((total - 1) / 2) * 2)
-    action:setAnimation(target:getID(), 132 + (total) - 1)
+    ability:setMsg(xi.msg.basic.USES_JA)
+    action:setAnimation(target:getID(), 320 + total)
 
     return total
 end

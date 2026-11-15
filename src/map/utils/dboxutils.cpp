@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2025 LandSandBoat Dev Teams
@@ -25,9 +25,11 @@
 #include "common/macros.h"
 #include "common/settings.h"
 
+#include "ai/ai_container.h"
 #include "entities/char_entity.h"
 #include "enums/msg_std.h"
 
+#include "items.h"
 #include "items/transactions/item_claim.h"
 #include "utils/charutils.h"
 #include "utils/itemutils.h"
@@ -60,6 +62,8 @@ void dboxutils::SendOldItems(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO BoxNo)
         ShowWarningFmt("DBOX: Received action SendOldItems while UContainer is in an invalid state: {} ({})", PChar->getName(), PChar->id);
         return;
     }
+
+    BoxNo = OpenBoxNo(PChar);
 
     const auto rset = db::preparedStmt("SELECT itemid, itemsubid, slot, quantity, sent, extra, sender, charname FROM delivery_box WHERE charid = ? AND box = ? "
                                        "AND slot < 8 ORDER BY slot",
@@ -113,7 +117,7 @@ void dboxutils::SendOldItems(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO BoxNo)
 
 void dboxutils::AddItemsToBeSent(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO BoxNo, int8_t PostWorkNo, int8_t ItemWorkNo, uint32_t ItemStacks, const std::string& receiverName)
 {
-    DebugDeliveryBoxFmt("DBOX: AddItemsToBeSent: player: {} ({}), BoxNo: {}, PostWorkNo: {}, ItemWorkNo: {}, ItemStacks: {}, receiverName: {}",
+    DebugDeliveryBoxFmt("DBOX: AddItemsToBeSent: player: {} ({}), BoxNo: {}, PostWorkNo: {}, ItemWorkNo: {}, ItemStacks: {}, receiverName: {:?}",
                         PChar->name,
                         PChar->id,
                         static_cast<int8_t>(BoxNo),
@@ -149,12 +153,22 @@ void dboxutils::AddItemsToBeSent(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO Bo
 
     if (PChar->UContainer->IsSlotEmpty(PostWorkNo))
     {
-        const auto [recvCharid, recvAccid] = charutils::getCharIdAndAccountIdFromName(receiverName);
-        if (recvCharid && recvAccid)
+        const auto receiver = db::preparedStmt("SELECT charid, accid, charname FROM chars WHERE charname = ? LIMIT 1", receiverName);
+        if (receiver && receiver->next())
         {
-            if (PItem->hasFlag(ItemFlag::NoDelivery))
+            const auto recvCharid = receiver->get<uint32>("charid");
+            const auto recvAccid  = receiver->get<uint32>("accid");
+            if (recvCharid == 0 || recvAccid == 0)
             {
-                if (!PItem->hasFlag(ItemFlag::CanSendAccount))
+                return;
+            }
+
+            // The name as saved, not as typed.
+            const auto recvName = receiver->get<std::string>("charname");
+
+            if (PItem->hasFlag(xi::ItemFlag::NoDelivery))
+            {
+                if (!PItem->hasFlag(xi::ItemFlag::CanSendAccount))
                 {
                     return;
                 }
@@ -173,7 +187,7 @@ void dboxutils::AddItemsToBeSent(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO Bo
                 return;
             }
 
-            PUBoxItem->setReceiver(receiverName);
+            PUBoxItem->setReceiver(recvName);
             PUBoxItem->setSender(PChar->getName());
             PUBoxItem->setQuantity(ItemStacks);
             PUBoxItem->setSlotID(PItem->getSlotID());
@@ -192,7 +206,7 @@ void dboxutils::AddItemsToBeSent(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO Bo
                 ItemStacks,
                 PItem->m_extra,
                 recvCharid,
-                receiverName);
+                recvName);
 
             if (!rset || !rset->rowsAffected())
             {
@@ -454,7 +468,7 @@ void dboxutils::SendNewItems(Scheduler& scheduler, CCharEntity* PChar, GP_CLI_CO
                                  receiver_name = PChar->getName(),
                                  date          = earth_time::timestamp()]()
                                 {
-                                    const auto query = "INSERT INTO audit_dbox(itemid, quantity, sender, sender_name, receiver, receiver_name, date) VALUES (?, ?, ?, ?, ?, ?, ?)";
+                                    constexpr auto query = db::Query("INSERT INTO audit_dbox(itemid, quantity, sender, sender_name, receiver, receiver_name, date) VALUES (?, ?, ?, ?, ?, ?, ?)");
                                     if (!db::preparedStmt(query, itemid, quantity, sender, sender_name, receiver, receiver_name, date))
                                     {
                                         ShowErrorFmt("Failed to log delivery box transaction (item: {}, quantity: {}, sender: {}, receiver: {}, date: {})", itemid, quantity, sender, receiver, date);
@@ -478,6 +492,19 @@ void dboxutils::SendNewItems(Scheduler& scheduler, CCharEntity* PChar, GP_CLI_CO
 
                                     // TODO: increment "count" for every new item, if needed
                                     PChar->pushPacket<GP_SERV_COMMAND_PBX_RESULT>(GP_CLI_COMMAND_PBX_COMMAND::Recv, BoxNo, nullptr, PostWorkNo, 1, 2);
+
+                                    // The AH gil message does not print for the first slot if we send the two packets immediately so delay the 2nd one to next network cycle.
+                                    // Retail delays updates by 300ms each but it feels incredibly slow, this approach keeps the other slots loading rapidly as they are not affected by this bug.
+                                    if (PostWorkNo == 0 && PItem->getID() == GIL)
+                                    {
+                                        PChar->PAI->QueueAction(queueAction_t(0ms, false,
+                                        [packet = std::make_unique<GP_SERV_COMMAND_PBX_RESULT>(GP_CLI_COMMAND_PBX_COMMAND::Recv, BoxNo, PItem, PostWorkNo, 1, 1)](CBaseEntity* PEntity) mutable
+                                        {
+                                            static_cast<CCharEntity*>(PEntity)->pushPacket(std::move(packet));
+                                        }));
+                                        return;
+                                    }
+
                                     PChar->pushPacket<GP_SERV_COMMAND_PBX_RESULT>(GP_CLI_COMMAND_PBX_COMMAND::Recv, BoxNo, PItem, PostWorkNo, 1, 1);
                                     return;
                                 }
@@ -651,6 +678,8 @@ void dboxutils::TakeItemFromCell(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO Bo
         return;
     }
 
+    BoxNo = OpenBoxNo(PChar);
+
     if (!PChar->UContainer->IsSlotEmpty(PostWorkNo))
     {
         CItem* PItem = PChar->UContainer->GetItem(PostWorkNo);
@@ -661,7 +690,7 @@ void dboxutils::TakeItemFromCell(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO Bo
             return;
         }
 
-        if (PItem->hasFlag(ItemFlag::Rare) && charutils::HasItem(PChar, PItem->getID()))
+        if (PItem->hasFlag(xi::ItemFlag::Rare) && charutils::HasItem(PChar, PItem->getID()))
         {
             PChar->pushPacket<GP_SERV_COMMAND_MESSAGE>(PChar, PItem->getID(), 0, MsgStd::ItemEx);
             PChar->pushPacket<GP_SERV_COMMAND_PBX_RESULT>(GP_CLI_COMMAND_PBX_COMMAND::Get, BoxNo, PItem, PostWorkNo, PChar->UContainer->GetItemsCount(), 0xBA);
@@ -768,7 +797,7 @@ void dboxutils::RemoveItemFromCell(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO 
 
 void dboxutils::ConfirmNameBeforeSending(CCharEntity* PChar, GP_CLI_COMMAND_PBX_BOXNO BoxNo, const std::string& receiverName)
 {
-    DebugDeliveryBoxFmt("DBOX: ConfirmNameBeforeSending: player: {} ({}), BoxNo: {}, receiverName: {}", PChar->name, PChar->id, static_cast<int8_t>(BoxNo), receiverName);
+    DebugDeliveryBoxFmt("DBOX: ConfirmNameBeforeSending: player: {} ({}), BoxNo: {}, receiverName: {:?}", PChar->name, PChar->id, static_cast<int8_t>(BoxNo), receiverName);
 
     if (!IsSendBoxOpen(PChar))
     {
@@ -842,4 +871,19 @@ auto dboxutils::IsRecvBoxOpen(const CCharEntity* PChar) -> bool
 auto dboxutils::IsAnyDeliveryBoxOpen(CCharEntity* PChar) -> bool
 {
     return IsSendBoxOpen(PChar) || IsRecvBoxOpen(PChar);
+}
+
+auto dboxutils::OpenBoxNo(const CCharEntity* PChar) -> GP_CLI_COMMAND_PBX_BOXNO
+{
+    if (IsSendBoxOpen(PChar))
+    {
+        return GP_CLI_COMMAND_PBX_BOXNO::Outgoing;
+    }
+
+    if (IsRecvBoxOpen(PChar))
+    {
+        return GP_CLI_COMMAND_PBX_BOXNO::Incoming;
+    }
+
+    return GP_CLI_COMMAND_PBX_BOXNO::None;
 }

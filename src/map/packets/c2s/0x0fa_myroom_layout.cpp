@@ -20,17 +20,19 @@
 */
 
 #include "0x0fa_myroom_layout.h"
-#include "enums/item_state.h"
+#include "data/enums/item_state.h"
 #include "items/item_access.h"
 
 #include "entities/char_entity.h"
 #include "items/item_furnishing.h"
 #include "lua/luautils.h"
 #include "map/enums/furnishing_placement.h"
+#include "packets/c2s/validation.h"
 #include "packets/s2c/0x01c_item_max.h"
 #include "packets/s2c/0x01d_item_same.h"
 #include "packets/s2c/0x020_item_attr.h"
 #include "packets/s2c/0x0fa_myroom_operation.h"
+#include "zone.h"
 
 namespace
 {
@@ -101,8 +103,8 @@ auto collidesOnFloor(CItemFurnishing* other, const uint8 x, const uint8 z, const
         return false;
     }
 
-    // Stacked OnTable items live above the floor and don't conflict.
-    if (op == FurnishingPlacement::OnTable && other->getLevel() != 0)
+    // Stacked items live above the floor and don't conflict.
+    if (other->getLevel() != 0)
     {
         return false;
     }
@@ -120,18 +122,23 @@ auto anyInstalledFurnishing(CCharEntity* PChar, const uint8 selfCat, const uint8
 {
     for (const auto cat : { LOC_MOGSAFE, LOC_MOGSAFE2 })
     {
-        const auto* container = PChar->getStorage(cat);
-        for (int slot = 1; slot <= container->GetSize(); ++slot)
-        {
-            if (cat == selfCat && slot == selfSlot)
-            {
-                continue;
-            }
+        auto* PContainer = PChar->getStorage(cat);
 
-            if (auto* PFurn = dynamic_cast<CItemFurnishing*>(container->GetItem(slot)); PFurn && PFurn->isInstalled() && pred(PFurn))
+        const auto* PMatch = PContainer->FindItem(
+            [&](CItem* PItem)
             {
-                return true;
-            }
+                if (cat == selfCat && PItem->getSlotID() == selfSlot)
+                {
+                    return false;
+                }
+
+                auto* PFurn = dynamic_cast<CItemFurnishing*>(PItem);
+                return PFurn && PFurn->isInstalled() && pred(PFurn);
+            });
+
+        if (PMatch)
+        {
+            return true;
         }
     }
 
@@ -144,7 +151,8 @@ auto GP_CLI_COMMAND_MYROOM_LAYOUT::validate(MapSession* PSession, const CCharEnt
 {
     return PacketValidator(PChar)
         .blockedBy({ BlockedState::InEvent })
-        .isInMogHouse()
+        .isInMogHouse(xi::MogHouse::Own)
+        .mustEqual(PChar->moghouse().isOpen(), false, "Mog House is open to visitors")
         .range("MyroomFloorFlg", this->MyroomFloorFlg, 0, 1) // Flag indicating if 2nd floor
         .range("v", this->v, 0, 3)                           // Rotation of the item (0-3)
         .range("y", this->y, 0, 25);                         // Stacking elevation (parent height / 10)
@@ -305,7 +313,7 @@ void GP_CLI_COMMAND_MYROOM_LAYOUT::process(MapSession* PSession, CCharEntity* PC
     if (PItem->getID() == this->MyroomItemNo && PItem->isType(ITEM_FURNISHING))
     {
         // already PlacedFurniture, and mark() only moves between states
-        if (PItem->state() != ItemState::PlacedFurniture && !xi::items::mark(PItem, ItemState::PlacedFurniture))
+        if (PItem->state() != xi::ItemState::PlacedFurniture && !xi::items::mark(PItem, xi::ItemState::PlacedFurniture))
         {
             ShowWarningFmt("GP_CLI_COMMAND_MYROOM_LAYOUT: could not mark furnishing {} for {}", PItem->getID(), PChar->getName());
             return;

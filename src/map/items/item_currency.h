@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -19,8 +19,7 @@
 ===========================================================================
 */
 
-#ifndef _CITEMCURRENCY_H
-#define _CITEMCURRENCY_H
+#pragma once
 
 #include "common/cbasetypes.h"
 
@@ -32,9 +31,10 @@ public:
     CItemCurrency(uint16);
 
     CItemCurrency(const CItemCurrency& other);
-    virtual ~CItemCurrency();
+    auto operator=(const CItemCurrency&) -> CItemCurrency& = delete;
+    CItemCurrency(CItemCurrency&&)                         = delete;
+    auto operator=(CItemCurrency&&) -> CItemCurrency&      = delete;
+    ~CItemCurrency() override;
 
 private:
 };
-
-#endif

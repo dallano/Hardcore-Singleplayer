@@ -3,8 +3,6 @@
 --  Mob: Clipper
 -- Note: PH for Cargo Crab Colin
 -----------------------------------
-local ID = zones[xi.zone.KORROLOKA_TUNNEL]
------------------------------------
 ---@type TMobEntity
 local entity = {}
 
@@ -15,10 +13,6 @@ end
 entity.onMobDeath = function(mob, player, optParams)
     xi.regime.checkRegime(player, mob, 731, 1, xi.regime.type.GROUNDS)
     xi.alphamob.spawnAlpha(mob, player, optParams)
-end
-
-entity.onMobDespawn = function(mob)
-    xi.mob.phOnDespawn(mob, ID.mob.CARGO_CRAB_COLIN, 5, 5400) -- 1 1/2 hr minimum
 end
 
 return entity

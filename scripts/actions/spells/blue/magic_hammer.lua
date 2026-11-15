@@ -26,7 +26,7 @@ spellObject.onMagicCastingCheck = function(caster, target, spell)
     return 0
 end
 
-spellObject.onSpellCast = function(caster, target, spell)
+spellObject.onSpellCast = function(caster, target, spell, action)
     local params        = xi.spells.blue.getDefaultParams(caster)
     params.ecosystem    = xi.ecosystem.BEASTMEN
     params.attackType   = xi.attackType.MAGICAL
@@ -42,7 +42,7 @@ spellObject.onSpellCast = function(caster, target, spell)
 
     params.mnd_wsc = 0.3
 
-    local damage = xi.spells.blue.useMagicalSpell(caster, target, spell, params)
+    local damage = xi.spells.blue.useMagicalSpell(caster, target, spell, params, action)
 
     local mpDrained = utils.clamp(damage, 0, target:getMP())
 

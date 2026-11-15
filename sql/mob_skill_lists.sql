@@ -2430,6 +2430,9 @@ INSERT INTO `mob_skill_lists` VALUES ('Proto-Ultima_Phase1',729,1269); -- chemic
 INSERT INTO `mob_skill_lists` VALUES ('Tiamat-Flying-Attack',730,1278);
 INSERT INTO `mob_skill_lists` VALUES ('Ouryu-Flying-Attack',731,1298);
 INSERT INTO `mob_skill_lists` VALUES ('Jormungand-Flying-Attack',732,1288);
+
+-- These skillIDs correspond to the entries in petskills.sql, NOT mobskills.sql.
+-- The proper mobskill is routed through the petskill ability luas.
 INSERT INTO `mob_skill_lists` VALUES ('Jug_Hare',733,672);
 INSERT INTO `mob_skill_lists` VALUES ('Jug_Hare',733,673);
 INSERT INTO `mob_skill_lists` VALUES ('Jug_Hare',733,674);
@@ -4433,7 +4436,11 @@ INSERT INTO `mob_skill_lists` VALUES ('DynamisUragnite',2113,1573); -- palsynyxi
 INSERT INTO `mob_skill_lists` VALUES ('DynamisUragnite',2113,1574); -- painful_whip
 INSERT INTO `mob_skill_lists` VALUES ('DynamisUragnite',2113,1575); -- suctorial_tentacle
 
--- Next ID : 2114
+INSERT INTO `mob_skill_lists` VALUES ('Chest_OPlenty',2114,588); -- death_trap (Capture needed)
+INSERT INTO `mob_skill_lists` VALUES ('Chest_OPlenty',2114,654); -- double_whammy
+INSERT INTO `mob_skill_lists` VALUES ('Chest_OPlenty',2114,656); -- gilded_torpor
+
+-- Next ID : 2115
 -- ------------------------------------------------------------
 -- Start of Ambuscade section
 -- NOTE: The mobs are changed every update in the DATs, so using out-of-date

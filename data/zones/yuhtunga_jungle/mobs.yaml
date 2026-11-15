@@ -1078,7 +1078,7 @@ templates:
       behaviors:
         links: true
       spawn:
-        type: [lottery]
+        respawn: 300
       stats:
         hp: 5400
     loot:
@@ -1180,6 +1180,8 @@ templates:
         aggressive: true
       spawn:
         respawn: 300
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: very_common
@@ -1310,6 +1312,8 @@ templates:
         type: [scripted]
       stats:
         hp: 5000
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: common
@@ -1543,6 +1547,8 @@ templates:
         type: [scripted]
       stats:
         hp: 5300
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: common
@@ -3652,3 +3658,6 @@ slots:
   - members:
       17281383: {} # Jungle_Coeurl
       17281385: {} # Jungle_Coeurl
+  - members:
+      17281148: {}                           # Young_Opo-opo
+      17281149: {chance: 20, cooldown: 3600} # Mischievous_Micholas

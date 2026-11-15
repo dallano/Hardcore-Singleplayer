@@ -27,21 +27,22 @@ local regionPointsEarned =
     [3] = 20000,
 }
 
+-- killWeights are taken from \src\map\conquest_data.h
 local zoneInfoTable =
 {
-    [xi.zone.BEAUCEDINE_GLACIER    ] = { levelCap = 40 },
-    [xi.zone.BUBURIMU_PENINSULA    ] = { levelCap = 30 },
-    [xi.zone.CAPE_TERIGGAN         ] = { levelCap = xi.settings.main.MAX_LEVEL },  -- Uncapped
-    [xi.zone.EASTERN_ALTEPA_DESERT ] = { levelCap = 50 },
-    [xi.zone.JUGNER_FOREST         ] = { levelCap = 30 },
-    [xi.zone.MERIPHATAUD_MOUNTAINS ] = { levelCap = 30 },
-    [xi.zone.PASHHOW_MARSHLANDS    ] = { levelCap = 30 },
-    [xi.zone.QUFIM_ISLAND          ] = { levelCap = 30 },
-    [xi.zone.THE_SANCTUARY_OF_ZITAH] = { levelCap = 40 },
-    [xi.zone.VALKURM_DUNES         ] = { levelCap = 30 },
-    [xi.zone.XARCABARD             ] = { levelCap = 50 },
-    [xi.zone.YHOATOR_JUNGLE        ] = { levelCap = 50 },
-    [xi.zone.YUHTUNGA_JUNGLE       ] = { levelCap = 40 },
+    [xi.zone.BEAUCEDINE_GLACIER    ] = { killWeight = 25, levelCap = 40 },
+    [xi.zone.BUBURIMU_PENINSULA    ] = { killWeight = 10, levelCap = 30 },
+    [xi.zone.CAPE_TERIGGAN         ] = { killWeight = 25, levelCap = xi.settings.main.MAX_LEVEL },  -- Uncapped
+    [xi.zone.EASTERN_ALTEPA_DESERT ] = { killWeight = 25, levelCap = 50 },
+    [xi.zone.JUGNER_FOREST         ] = { killWeight = 50, levelCap = 30 },
+    [xi.zone.MERIPHATAUD_MOUNTAINS ] = { killWeight = 50, levelCap = 30 },
+    [xi.zone.PASHHOW_MARSHLANDS    ] = { killWeight = 50, levelCap = 30 },
+    [xi.zone.QUFIM_ISLAND          ] = { killWeight = 25, levelCap = 30 },
+    [xi.zone.THE_SANCTUARY_OF_ZITAH] = { killWeight = 25, levelCap = 40 },
+    [xi.zone.VALKURM_DUNES         ] = { killWeight = 10, levelCap = 30 },
+    [xi.zone.XARCABARD             ] = { killWeight = 50, levelCap = 50 },
+    [xi.zone.YHOATOR_JUNGLE        ] = { killWeight = 25, levelCap = 50 },
+    [xi.zone.YUHTUNGA_JUNGLE       ] = { killWeight = 25, levelCap = 40 },
 }
 
 local bannerTable =
@@ -702,7 +703,7 @@ local regionKITable =
     [xi.region.KUZOTZ          ] = xi.keyItem.KUZOTZ_EF_INSIGNIA,
     [xi.region.LITELOR         ] = xi.keyItem.LITELOR_EF_INSIGNIA,
     [xi.region.NORVALLEN       ] = xi.keyItem.NORVALLEN_EF_INSIGNIA,
-    [xi.region.QUFIMISLAND     ] = xi.keyItem.QUFIM_EF_INSIGNIA,
+    [xi.region.QUFIM_ISLAND    ] = xi.keyItem.QUFIM_EF_INSIGNIA,
     [xi.region.VALDEAUNIA      ] = xi.keyItem.VALDEAUNIA_EF_INSIGNIA,
     [xi.region.VOLLBOW         ] = xi.keyItem.VOLLBOW_EF_INSIGNIA,
     [xi.region.ZULKHEIM        ] = xi.keyItem.ZULKHEIM_EF_INSIGNIA,
@@ -863,6 +864,17 @@ xi.expeditionaryForce.onBannerTrigger = function(player, banner)
                         flag     = xi.effectFlag.ON_ZONE + xi.effectFlag.CONFRONTATION,
                     })
 
+                    -- Gate pet
+                    local pet = member:getPet()
+                    if pet then
+                        pet:addStatusEffect(xi.effect.LEVEL_RESTRICTION, {
+                            power    = cap,
+                            duration = 900,
+                            origin   = pet,
+                            flag     = xi.effectFlag.ON_ZONE + xi.effectFlag.CONFRONTATION,
+                        })
+                    end
+
                     -- Display banner message to all members who have been level restricted
                     member:messageSpecial(ID.text.BEASTMEN_BANNER_CURSE) -- There was a curse on the beastmen's banner!
                 end
@@ -891,6 +903,17 @@ xi.expeditionaryForce.onBannerTrigger = function(player, banner)
                 flag     = xi.effectFlag.ON_ZONE + xi.effectFlag.CONFRONTATION,
             })
 
+            -- Gate pet
+            local pet = player:getPet()
+            if pet then
+                pet:addStatusEffect(xi.effect.LEVEL_RESTRICTION, {
+                    power    = cap,
+                    duration = 900,
+                    origin   = pet,
+                    flag     = xi.effectFlag.ON_ZONE + xi.effectFlag.CONFRONTATION,
+                })
+            end
+
             -- Display banner message
             player:messageSpecial(ID.text.BEASTMEN_BANNER_CURSE) -- There was a curse on the beastmen's banner!
         end,
@@ -900,6 +923,12 @@ xi.expeditionaryForce.onBannerTrigger = function(player, banner)
             -- Remove clicker's level cap
             if player:hasStatusEffect(xi.effect.LEVEL_RESTRICTION) then
                 player:delStatusEffect(xi.effect.LEVEL_RESTRICTION)
+            end
+
+            -- Remove from pet
+            local pet = player:getPet()
+            if pet then
+                pet:delStatusEffect(xi.effect.LEVEL_RESTRICTION)
             end
 
             player:messageSpecial(ID.text.BEASTMEN_BANNER_LIFTED) -- The curse of the beastmen's banner has been lifted!
@@ -977,8 +1006,7 @@ xi.expeditionaryForce.onMobDeath = function(mob, player)
     player:gainConquestInfluence(regionPointsEarned[GetNationRank(creditNation)])
 
     -- Award mob kills for Conquest
-    -- TODO: Get a more accurate number and check per region values.
-    player:addConquestMobKills(25)
+    player:addConquestMobKills(zoneInfoTable[zoneId].killWeight * 2)
 
     -- SEND ZONE MESSAGE
     for _, person in pairs(mob:getZone():getPlayers()) do

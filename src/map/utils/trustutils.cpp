@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2024 LandSandBoat Dev Teams
@@ -42,6 +42,10 @@
 #include "mobskill.h"
 #include "status_effect_container.h"
 #include "weapon_skill.h"
+#include "zone.h"
+
+namespace
+{
 
 //
 // Forward declarations
@@ -52,7 +56,7 @@ auto LoadTrust(CCharEntity* PMaster, uint32 TrustID) -> CTrustEntity*;
 void LoadTrustStatsAndSkills(CTrustEntity* PTrust);
 
 // List of trusts that are essentially walking GEO bubbles that should not be targetable
-static std::unordered_set<SpellID> passiveTrustIDs = {
+std::unordered_set<SpellID> passiveTrustIDs = {
     SpellID::Sakura,
     SpellID::Moogle,
     SpellID::Star_Sibyl,
@@ -146,6 +150,8 @@ struct TrustData
 
 HashMap<uint16, std::unique_ptr<TrustData>> g_PTrustData;
 
+} // namespace
+
 void trustutils::LoadTrustList()
 {
     const auto rset = db::preparedStmt("SELECT "
@@ -198,6 +204,9 @@ auto trustutils::SpawnTrust(CCharEntity* PMaster, uint32 TrustID) -> CTrustEntit
 
     return PTrust;
 }
+
+namespace
+{
 
 void BuildTrustData(uint32 TrustID)
 {
@@ -655,7 +664,7 @@ void LoadTrustStatsAndSkills(CTrustEntity* PTrust)
     // Skills =======================
     for (int i = static_cast<int>(xi::SkillType::DivineMagic); i <= static_cast<int>(xi::SkillType::BlueMagic); i++)
     {
-        uint16 maxSkill = battleutils::GetMaxSkill((xi::SkillType)i, mJob, mLvl > 99 ? 99 : mLvl);
+        uint16 maxSkill = battleutils::GetMaxSkill((xi::SkillType)i, mJob, std::min<uint8>(mLvl, 99));
         if (maxSkill != 0)
         {
             PTrust->WorkingSkills.skill[i] = static_cast<uint16>(maxSkill * settings::get<float>("map.ALTER_EGO_SKILL_MULTIPLIER"));
@@ -663,7 +672,7 @@ void LoadTrustStatsAndSkills(CTrustEntity* PTrust)
         else // if the mob is WAR/BLM and can cast spell
         {
             // set skill as high as main level, so their spells won't get resisted
-            uint16 maxSubSkill = battleutils::GetMaxSkill((xi::SkillType)i, sJob, mLvl > 99 ? 99 : mLvl);
+            uint16 maxSubSkill = battleutils::GetMaxSkill((xi::SkillType)i, sJob, std::min<uint8>(mLvl, 99));
 
             if (maxSubSkill != 0)
             {
@@ -674,7 +683,7 @@ void LoadTrustStatsAndSkills(CTrustEntity* PTrust)
 
     for (int i = static_cast<int>(xi::SkillType::HandToHand); i <= static_cast<int>(xi::SkillType::Staff); i++)
     {
-        uint16 maxSkill = battleutils::GetMaxSkill(static_cast<uint8>(i), mLvl > 99 ? 99 : mLvl);
+        uint16 maxSkill = battleutils::GetMaxSkill(static_cast<uint8>(i), std::min<uint8>(mLvl, 99));
         if (maxSkill != 0)
         {
             PTrust->WorkingSkills.skill[i] = static_cast<uint16>(maxSkill * settings::get<float>("map.ALTER_EGO_SKILL_MULTIPLIER"));
@@ -755,7 +764,7 @@ void LoadTrustStatsAndSkills(CTrustEntity* PTrust)
         }
 
         // Only get access to skills that produce Lv3 SCs after Lv60
-        bool canFormLv3Skillchain = skill.primary >= SC_GRAVITATION || skill.secondary >= SC_GRAVITATION || skill.tertiary >= SC_GRAVITATION;
+        bool canFormLv3Skillchain = skill.primary >= std::to_underlying(xi::SkillchainType::Gravitation) || skill.secondary >= std::to_underlying(xi::SkillchainType::Gravitation) || skill.tertiary >= std::to_underlying(xi::SkillchainType::Gravitation);
 
         // Special case for Zeid II and others who only have Lv3+ skills
         bool onlyHasLv3Skillchains = canFormLv3Skillchain && controller->m_GambitsContainer->tp_skills.empty();
@@ -766,3 +775,5 @@ void LoadTrustStatsAndSkills(CTrustEntity* PTrust)
         }
     }
 }
+
+} // namespace

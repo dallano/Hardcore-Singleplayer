@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2025 LandSandBoat Dev Teams
@@ -32,7 +32,10 @@
 #include "enums/action/proc_kind.h"
 #include "enums/action/react_kind.h"
 #include "enums/action/resolution.h"
+#include "enums/msg_basic.h"
 #include "spell.h"
+
+#include <vector>
 
 #define MAX_ACTION_TARGETS 64
 
@@ -107,7 +110,7 @@ struct action_t
     {
         for (auto& actionTarget : targets)
         {
-            std::ranges::for_each(actionTarget.results, std::forward<Func>(func));
+            std::ranges::for_each(actionTarget.results, func);
         }
     }
 

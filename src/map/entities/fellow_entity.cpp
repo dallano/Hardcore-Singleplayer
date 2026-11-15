@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2024 LandSandBoat Dev Teams
@@ -47,7 +47,4 @@ CFellowEntity::CFellowEntity(CCharEntity* PChar)
     // TODO
 }
 
-CFellowEntity::~CFellowEntity()
-{
-    // TODO
-}
+CFellowEntity::~CFellowEntity() = default;

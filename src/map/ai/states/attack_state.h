@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -30,14 +30,15 @@ public:
 
     auto init() -> StateErrorOr<void> override;
 
-    auto Update(timer::time_point tick) -> bool override;
     void Cleanup(timer::time_point tick) override;
     auto CanChangeState() -> bool override;
     auto CanFollowPath() -> bool override;
     auto CanInterrupt() -> bool override;
     void ResetAttackTimer();
+    auto EngageLockout() const -> timer::duration;
 
 protected:
+    auto Update(timer::time_point tick) -> bool override;
     void UpdateTarget(const EntityId& target = {}) override;
     auto CanAttack(CBattleEntity* PTarget) -> bool;
     auto AttackReady() const -> bool;
@@ -46,5 +47,6 @@ private:
     // Shadows CState::m_PEntity
     CBattleEntity* const m_PEntity;
 
-    timer::duration m_attackTime{ 2s };
+    timer::duration m_attackTime;
+    timer::duration m_swingDelay{};
 };

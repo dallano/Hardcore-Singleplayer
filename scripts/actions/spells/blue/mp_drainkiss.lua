@@ -19,7 +19,7 @@ spellObject.onMagicCastingCheck = function(caster, target, spell)
     return 0
 end
 
-spellObject.onSpellCast = function(caster, target, spell)
+spellObject.onSpellCast = function(caster, target, spell, action)
     local params      = {}
     params.ecosystem  = xi.ecosystem.AMORPH
     params.attackType = xi.attackType.MAGICAL
@@ -27,7 +27,7 @@ spellObject.onSpellCast = function(caster, target, spell)
 
     params.dmgMultiplier = 3.5
 
-    return xi.spells.blue.useDrainSpell(caster, target, spell, params, 165, true)
+    return xi.spells.blue.useDrainSpell(caster, target, spell, params, 165, true, action)
 end
 
 return spellObject

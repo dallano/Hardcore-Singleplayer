@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2010-2015 Darkstar Dev Teams
@@ -27,6 +27,7 @@
 #include "enmity_container.h"
 #include "instance.h"
 #include "latent_effect_container.h"
+#include "map_session.h"
 #include "party.h"
 #include "recast_container.h"
 #include "spawn_handler.h"
@@ -39,6 +40,7 @@
 #include <common/types/hash_map.h>
 #include <common/types/heap.h>
 
+#include <algorithm>
 #include <tuple>
 
 #include "ai/ai_container.h"
@@ -58,9 +60,11 @@
 #include "battlefield.h"
 #include "data/enums/weather.h"
 #include "items/transactions/synth.h"
+#include "lua/lua_base_entity.h"
 #include "packets/s2c/0x05f_music.h"
 #include "utils/battleutils.h"
 #include "utils/charutils.h"
+#include "utils/fishingutils.h"
 #include "utils/moduleutils.h"
 #include "utils/petutils.h"
 #include "utils/synthutils.h"
@@ -85,7 +89,7 @@ constexpr auto CHARACTER_SYNC_PARTY_SIGNIFICANCE      = 100000U;
 constexpr auto CHARACTER_SYNC_ALLI_SIGNIFICANCE       = 10000U;
 constexpr auto INTERMEDIATE_CONTAINER_RESERVE_SIZE    = 16U;
 
-inline bool isWithinVerticalDistance(CBaseEntity* source, CBaseEntity* target)
+inline auto isWithinVerticalDistance(CBaseEntity* source, CBaseEntity* target) -> bool
 {
     const float verticalDistance = target->loc.p.y - source->loc.p.y - VERTICAL_RENDER_DISTANCE_OFFSET;
     return std::abs(verticalDistance) <= ENTITY_VERTICAL_RENDER_DISTANCE;
@@ -93,7 +97,7 @@ inline bool isWithinVerticalDistance(CBaseEntity* source, CBaseEntity* target)
 
 } // namespace
 
-typedef std::pair<float, CCharEntity*> CharScorePair;
+using CharScorePair = std::pair<float, CCharEntity*>;
 
 CZoneEntities::CZoneEntities(Scheduler& scheduler, MapConfig config, CZone* zone)
 : scheduler_(scheduler)
@@ -225,7 +229,6 @@ void CZoneEntities::TryAddToNearbySpawnLists(CBaseEntity* PEntity)
                     // }
                     default:
                         return;
-                        break;
                 }
             }
         }
@@ -239,6 +242,12 @@ void CZoneEntities::InsertPC(CCharEntity* PChar)
     PChar->loc.zone = m_zone;
     m_charTargIds.insert(PChar->targid);
     m_charList[PChar->targid] = PChar;
+
+    // Mobs keep a returning char's enmity, but it still points at the char object that zoned out.
+    FOR_EACH_PAIR_CAST_SECOND(CMobEntity*, PMob, m_mobList)
+    {
+        PMob->PEnmityContainer->ZoneInRebind(PChar);
+    }
 
     TryAddToNearbySpawnLists(PChar);
 
@@ -530,6 +539,9 @@ void CZoneEntities::DecreaseZoneCounter(CCharEntity* PChar)
 
     battleutils::RelinquishClaim(PChar);
 
+    // Any zone out closes the Mog House, floor changes and logouts included
+    PChar->moghouse().close();
+
     // Remove pets
     if (PChar->PPet != nullptr)
     {
@@ -555,6 +567,13 @@ void CZoneEntities::DecreaseZoneCounter(CCharEntity* PChar)
         {
             PChar->PPet->PAI->Disengage();
 
+            // The master is freed before the pet's next tick, which is where the pet would let go of it.
+            PChar->PPet->PMaster = nullptr;
+            FOR_EACH_PAIR_CAST_SECOND(CMobEntity*, PCurrentMob, m_mobList)
+            {
+                PCurrentMob->PEnmityContainer->Clear(PChar->PPet->id);
+            }
+
             FOR_EACH_PAIR_CAST_SECOND(CCharEntity*, PCurrentChar, m_charList)
             {
                 // inform other players of the pets removal
@@ -567,7 +586,9 @@ void CZoneEntities::DecreaseZoneCounter(CCharEntity* PChar)
                 }
             }
 
-            PChar->PPet = nullptr;
+            // The player may be destroyed before the pet's next tick.
+            PChar->PPet->PMaster = nullptr;
+            PChar->PPet          = nullptr;
         }
     }
 
@@ -626,7 +647,7 @@ void CZoneEntities::DecreaseZoneCounter(CCharEntity* PChar)
     ShowDebug("CZone:: %s DecreaseZoneCounter <%u> %s", m_zone->getName(), m_charList.size(), PChar->getName());
 }
 
-uint16 CZoneEntities::GetNewCharTargID()
+auto CZoneEntities::GetNewCharTargID() -> uint16
 {
     // NOTE: 0x0D (char_update) entity updates are valid for 1024 to 1791
     uint16 targid = 0x400;
@@ -665,7 +686,7 @@ void CZoneEntities::AssignDynamicTargIDandLongID(CBaseEntity* PEntity)
     uint16 counter = 0;
 
     // Find next available targid, starting with the computed one above.
-    while (std::find(m_dynamicTargIds.begin(), m_dynamicTargIds.end(), targid) != m_dynamicTargIds.end())
+    while (std::ranges::contains(m_dynamicTargIds, targid))
     {
         ++targid;
 
@@ -725,7 +746,7 @@ auto CZoneEntities::GetUsedDynamicTargIDsCount() const -> std::size_t
     return m_dynamicTargIds.size();
 }
 
-bool CZoneEntities::CharListEmpty() const
+auto CZoneEntities::CharListEmpty() const -> bool
 {
     return m_charList.empty();
 }
@@ -912,7 +933,7 @@ void CZoneEntities::syncSpawnListWithGrid(CCharEntity*                     PChar
             return;
         }
 
-        if (spawnList.find(entity->id) != spawnList.end())
+        if (spawnList.contains(entity->id))
         {
             if (onUpdate)
             {
@@ -1043,7 +1064,10 @@ void CZoneEntities::SpawnTRUSTs(CCharEntity* PChar)
         });
 }
 
-float getSignificanceScore(CCharEntity* originChar, CCharEntity* targetChar)
+namespace
+{
+
+auto getSignificanceScore(CCharEntity* originChar, CCharEntity* targetChar) -> float
 {
     if (targetChar->m_GMlevel > 0 && !targetChar->m_isGMHidden)
     {
@@ -1067,6 +1091,8 @@ float getSignificanceScore(CCharEntity* originChar, CCharEntity* targetChar)
     return 0;
 }
 
+} // namespace
+
 void CZoneEntities::SpawnPCs(CCharEntity* PChar)
 {
     TracyZoneScoped;
@@ -1089,7 +1115,7 @@ void CZoneEntities::SpawnPCs(CCharEntity* PChar)
         }
 
         CBaseEntity* PTarget = PState->target().resolve();
-        if (PTarget && PTarget->objtype == TYPE_PC && PTarget->id != PChar->id)
+        if (PTarget && dynamic_cast<const CCharEntity*>(PTarget) != nullptr && PTarget->id != PChar->id)
         {
             scoreBonus[PTarget->id] += CHARACTER_SYNC_DISTANCE_SWAP_THRESHOLD;
         }
@@ -1151,7 +1177,7 @@ void CZoneEntities::SpawnPCs(CCharEntity* PChar)
 
     const auto considerCandidate = [&](CCharEntity* PCurrentChar)
     {
-        if (PCurrentChar != nullptr && PChar != PCurrentChar && PChar->SpawnPCList.find(PCurrentChar->id) == PChar->SpawnPCList.end())
+        if (PCurrentChar != nullptr && PChar != PCurrentChar && !PChar->SpawnPCList.contains(PCurrentChar->id))
         {
             if (PCurrentChar->m_isGMHidden || PChar->m_moghouseID != PCurrentChar->m_moghouseID)
             {
@@ -1191,9 +1217,9 @@ void CZoneEntities::SpawnPCs(CCharEntity* PChar)
         CHARACTER_SYNC_DISTANCE,
         [&](CBaseEntity* entity)
         {
-            if (entity->objtype == TYPE_PC)
+            if (auto* PChar = dynamic_cast<CCharEntity*>(entity))
             {
-                considerCandidate(static_cast<CCharEntity*>(entity));
+                considerCandidate(PChar);
             }
         });
 
@@ -1205,7 +1231,7 @@ void CZoneEntities::SpawnPCs(CCharEntity* PChar)
         {
             candidates.emplace_back(candidateCharacters.pop());
         }
-        std::reverse(candidates.begin(), candidates.end());
+        std::ranges::reverse(candidates);
 
         // Track how many characters have been spawned/despawned this check and limit it to avoid flooding the client
         uint8 swapCount = 0;
@@ -1221,7 +1247,7 @@ void CZoneEntities::SpawnPCs(CCharEntity* PChar)
             // If max amount of characters are currently spawned, we need to despawn one before we can spawn a new one
             if (PChar->SpawnPCList.size() >= CHARACTER_SYNC_LIMIT_MAX)
             {
-                if (spawnedCharacters.size() == 0)
+                if (spawnedCharacters.empty())
                 {
                     // No spawned characters left that we can swap with
                     break;
@@ -1247,7 +1273,7 @@ void CZoneEntities::SpawnPCs(CCharEntity* PChar)
             // Spawn best candidate character
             PChar->SpawnPCList[candidateChar->id] = candidateChar;
             PChar->updateEntityPacket(candidateChar, ENTITY_SPAWN, UPDATE_ALL_CHAR);
-            PChar->pushPacket<CCharSyncPacket>(candidateChar);
+            PChar->pushPacket<CCharSyncPacket>(candidateChar, CharSyncRecipient::Others);
         }
     }
 }
@@ -1256,24 +1282,16 @@ void CZoneEntities::SpawnConditionalNPCs(CCharEntity* PChar)
 {
     TracyZoneScoped;
 
-    // Player information
-    const bool inMogHouse       = PChar->inMogHouse();
-    const bool inMHinHomeNation = inMogHouse && [&]()
+    auto* POwner = PChar->moghouse().host();
+    if (POwner == nullptr)
     {
-        switch (zoneutils::GetCurrentRegion(PChar->getZone()))
-        {
-            case REGION_TYPE::SANDORIA:
-                return PChar->profile.nation == NATION_SANDORIA;
-            case REGION_TYPE::BASTOK:
-                return PChar->profile.nation == NATION_BASTOK;
-            case REGION_TYPE::WINDURST:
-                return PChar->profile.nation == NATION_WINDURST;
-            default:
-                return false;
-        }
-    }();
-    const bool onMH2F            = PChar->profile.mhflag & 0x40;
-    const bool orchestrionPlaced = charutils::isOrchestrionPlaced(PChar);
+        POwner = PChar;
+    }
+
+    const bool inMogHouse        = PChar->inMogHouse();
+    const bool inMHinHomeNation  = inMogHouse && charutils::IsHomeNation(POwner->profile.nation, zoneutils::GetCurrentRegion(PChar->getZone()));
+    const bool onMH2F            = POwner->profile.mhflag & 0x40;
+    const bool orchestrionPlaced = charutils::isOrchestrionPlaced(POwner);
 
     // NOTE: We're not changing the NPC's status to NORMAL here, because we don't want them to be visible to all players.
     //     : We're sending updates AS IF they were visible, but only to this current player based on their conditions.
@@ -1325,7 +1343,7 @@ void CZoneEntities::SpawnTransport(CCharEntity* PChar)
     }
 }
 
-CBaseEntity* CZoneEntities::GetEntity(uint16 targid, uint8 filter)
+auto CZoneEntities::GetEntity(uint16 targid, uint8 filter) -> CBaseEntity*
 {
     const auto findEntity = [&](const EntityList_t& entityList) -> CBaseEntity*
     {
@@ -1420,7 +1438,7 @@ void CZoneEntities::SavePlayTime()
     }
 }
 
-CCharEntity* CZoneEntities::GetCharByName(const std::string& name)
+auto CZoneEntities::GetCharByName(const std::string& name) -> CCharEntity*
 {
     TracyZoneScoped;
 
@@ -1434,7 +1452,7 @@ CCharEntity* CZoneEntities::GetCharByName(const std::string& name)
     return nullptr;
 }
 
-CCharEntity* CZoneEntities::GetCharByID(uint32 id)
+auto CZoneEntities::GetCharByID(uint32 id) -> CCharEntity*
 {
     FOR_EACH_PAIR_CAST_SECOND(CCharEntity*, PCurrentChar, m_charList)
     {
@@ -1451,9 +1469,8 @@ void CZoneEntities::UpdateEntityPacket(CBaseEntity* PEntity, ENTITYUPDATE type, 
     TracyZoneScopedN("CZoneEntities::UpdateEntityPacket");
 
     // Do not send packets that are updates of a hidden GM
-    if (PEntity->objtype == TYPE_PC)
+    if (auto* PChar = dynamic_cast<CCharEntity*>(PEntity))
     {
-        auto* PChar = static_cast<CCharEntity*>(PEntity);
         if (PChar->m_isGMHidden && type != ENTITY_DESPAWN)
         {
             return;
@@ -1478,12 +1495,11 @@ void CZoneEntities::UpdateEntityPacket(CBaseEntity* PEntity, ENTITYUPDATE type, 
             ENTITY_RENDER_DISTANCE,
             [&](CBaseEntity* candidate)
             {
-                if (candidate->objtype != TYPE_PC || candidate == PEntity)
+                auto* PCurrentChar = dynamic_cast<CCharEntity*>(candidate);
+                if (!PCurrentChar || PCurrentChar == PEntity)
                 {
                     return;
                 }
-
-                auto* PCurrentChar = static_cast<CCharEntity*>(candidate);
                 if (charutils::hasEntitySpawned(PCurrentChar, PEntity))
                 {
                     PCurrentChar->updateEntityPacket(PEntity, type, updatemask);
@@ -1517,13 +1533,13 @@ void CZoneEntities::PushPacket(CBaseEntity* PEntity, GLOBAL_MESSAGE_TYPE message
         return;
     }
 
-    // Do not send packets that are updates of a hidden GM..
-    if (packet->getType() == 0x00D && PEntity != nullptr && PEntity->objtype == TYPE_PC)
-    {
-        auto* PChar = static_cast<CCharEntity*>(PEntity);
+    const auto* PSourceChar = dynamic_cast<const CCharEntity*>(PEntity);
 
+    // Do not send packets that are updates of a hidden GM..
+    if (packet->getType() == 0x00D && PSourceChar)
+    {
         // Ensure this packet is not despawning us..
-        if (PChar->m_isGMHidden && packet->ref<uint8>(0x0A) != 0x20)
+        if (PSourceChar->m_isGMHidden && packet->ref<uint8>(0x0A) != 0x20)
         {
             return;
         }
@@ -1555,7 +1571,7 @@ void CZoneEntities::PushPacket(CBaseEntity* PEntity, GLOBAL_MESSAGE_TYPE message
                     if (PEntity != PCurrentChar)
                     {
                         if (isWithinDistance(PEntity->loc.p, PCurrentChar->loc.p, checkDistance) &&
-                            (PEntity->objtype != TYPE_PC || static_cast<CCharEntity*>(PEntity)->m_moghouseID == PCurrentChar->m_moghouseID))
+                            (!PSourceChar || PSourceChar->m_moghouseID == PCurrentChar->m_moghouseID))
                         {
                             uint16 packetType = packet->getType();
                             if
@@ -1596,7 +1612,7 @@ void CZoneEntities::PushPacket(CBaseEntity* PEntity, GLOBAL_MESSAGE_TYPE message
 
                                 auto pushPacketIfInSpawnList = [&](CCharEntity* PChar, SpawnIDList_t const& spawnlist)
                                 {
-                                    if (spawnlist.find(id) != spawnlist.end())
+                                    if (spawnlist.contains(id))
                                     {
                                         PChar->pushPacket(packet->copy());
                                     }
@@ -1640,7 +1656,7 @@ void CZoneEntities::PushPacket(CBaseEntity* PEntity, GLOBAL_MESSAGE_TYPE message
                     if (PEntity != PCurrentChar)
                     {
                         if (distance(PEntity->loc.p, PCurrentChar->loc.p) < 180.0f &&
-                            (PEntity->objtype != TYPE_PC || static_cast<CCharEntity*>(PEntity)->m_moghouseID == PCurrentChar->m_moghouseID))
+                            (!PSourceChar || PSourceChar->m_moghouseID == PCurrentChar->m_moghouseID))
                         {
                             PCurrentChar->pushPacket(packet->copy());
                         }
@@ -1743,7 +1759,7 @@ auto CZoneEntities::mobTick(CMobEntity* PMob, timer::time_point tick) -> Task<vo
                 PChar->PClaimedMob = nullptr;
             }
 
-            if (PChar->SpawnMOBList.find(PMob->id) != PChar->SpawnMOBList.end())
+            if (PChar->SpawnMOBList.contains(PMob->id))
             {
                 PChar->SpawnMOBList.erase(PMob->id);
             }
@@ -1812,7 +1828,7 @@ auto CZoneEntities::npcTick(CNpcEntity* PNpc, timer::time_point tick) -> Task<vo
     {
         FOR_EACH_PAIR_CAST_SECOND(CCharEntity*, PChar, m_charList)
         {
-            if (PChar->SpawnNPCList.find(PNpc->id) != PChar->SpawnNPCList.end())
+            if (PChar->SpawnNPCList.contains(PNpc->id))
             {
                 PChar->SpawnNPCList.erase(PNpc->id);
             }
@@ -1847,7 +1863,7 @@ auto CZoneEntities::petTick(CPetEntity* PPet, timer::time_point tick) -> Task<vo
 
         FOR_EACH_PAIR_CAST_SECOND(CCharEntity*, PChar, m_charList)
         {
-            if (PChar->SpawnPETList.find(PPet->id) != PChar->SpawnPETList.end())
+            if (PChar->SpawnPETList.contains(PPet->id))
             {
                 PChar->SpawnPETList.erase(PPet->id);
             }
@@ -1896,7 +1912,7 @@ auto CZoneEntities::trustTick(CTrustEntity* PTrust, timer::time_point tick) -> T
 
         FOR_EACH_PAIR_CAST_SECOND(CCharEntity*, PChar, m_charList)
         {
-            if (PChar->SpawnTRUSTList.find(PTrust->id) != PChar->SpawnTRUSTList.end())
+            if (PChar->SpawnTRUSTList.contains(PTrust->id))
             {
                 PChar->SpawnTRUSTList.erase(PTrust->id);
             }
@@ -2054,6 +2070,14 @@ auto CZoneEntities::ZoneServer(timer::time_point tick) -> Task<void>
             {
                 PChar->eventPreparation->targetEntity = nullptr;
             }
+
+            for (auto* PEvent : PChar->eventQueue)
+            {
+                if (PEvent->targetEntity == PEntity)
+                {
+                    PEvent->targetEntity = nullptr;
+                }
+            }
         }
     };
 
@@ -2119,6 +2143,13 @@ auto CZoneEntities::ZoneServer(timer::time_point tick) -> Task<void>
     {
         auto* PChar       = *it;
         bool  shouldErase = false;
+
+        // charTick adds the char back each tick, so it moves once canZoneOut(). A logout goes now.
+        if (PChar->status != xi::Status::Shutdown && !PChar->PSession->canZoneOut())
+        {
+            it = m_charsToChangeZone.erase(it);
+            continue;
+        }
 
         auto ipp = zoneutils::GetZoneIPP(PChar->loc.destination);
         if (ipp == 0 && PChar->status != xi::Status::Shutdown)
@@ -2241,7 +2272,7 @@ auto CZoneEntities::ZoneServer(timer::time_point tick) -> Task<void>
     co_return;
 }
 
-CZone* CZoneEntities::GetZone()
+auto CZoneEntities::GetZone() -> CZone*
 {
     return m_zone;
 }

@@ -1061,6 +1061,8 @@ templates:
         type: [lottery]
       stats:
         hp: 2080
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: always
@@ -1201,6 +1203,8 @@ templates:
         type: [lottery]
       stats:
         hp: 20500
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: always
@@ -1244,7 +1248,7 @@ templates:
       behaviors:
         links: true
       spawn:
-        type: [lottery]
+        respawn: 300
       stats:
         hp: 590
     loot:
@@ -1314,6 +1318,8 @@ templates:
         respawn: 3600
       stats:
         hp: 18510
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: uncommon
@@ -1388,6 +1394,8 @@ templates:
         aggressive: true
       spawn:
         respawn: 660
+      mob_mods:
+        base_damage_multiplier: 150
     loot:
       drops:
         - chance: always
@@ -3634,10 +3642,6 @@ slots:
       17219841: {} # Mad_Sheep
       17219847: {} # Wolf_Zombie
   - members:
-      17219885: {} # Tremor_Ram
-      17219886: {} # Rampaging_Ram
-      17219887: {} # Steelfleece_Baldarich
-  - members:
       17219890: {} # Greater_Quadav
       17219894: {} # Skeleton_Warrior
   - members:
@@ -3670,3 +3674,8 @@ slots:
   - members:
       17219993: {} # Onyx_Quadav
       17219995: {} # Skeleton_Sorcerer
+  - members:
+      17219791: {}                         # Mad_Sheep
+      17219795: {chance: 8, cooldown: 300} # Stray_Mary
+      17219928: {}                         # Mad_Sheep
+      17219933: {chance: 8, cooldown: 300} # Stray_Mary

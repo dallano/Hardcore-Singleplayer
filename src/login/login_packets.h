@@ -1,4 +1,4 @@
-﻿/*
+/*
 ===========================================================================
 
   Copyright (c) 2023 LandSandBoat Dev Teams
@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 // Source for this entire reference is from atom0s's dump at https://github.com/atom0s/XiPackets
 // Thank you for your service to the community, atom0s!
 
@@ -39,7 +41,7 @@ struct packet_t
 namespace loginPackets
 {
 
-inline uint32_t getTerminator()
+inline auto getTerminator() -> uint32_t
 {
     uint8_t terminator[4] = { 0x49, 0x58, 0x46, 0x46 }; // "IXFF" special terminator
 
