@@ -3595,7 +3595,7 @@ npcs:
         model: 981
       moving: 21
     widescan: true
-    content:  wotg
+    content:  rov
 
   17772773:
     script:       Explorer_Moogle
@@ -3608,7 +3608,7 @@ npcs:
       moving: 7
     status:   normal
     widescan: true
-    content:  wotg
+    content:  rov
 
   17772774:
     script:       Hunt_Registry

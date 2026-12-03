@@ -10,7 +10,7 @@ require('scripts/globals/xispalthief')
 local zoneObject = {}
 
 zoneObject.onInitialize = function(zone)
-    xi.chocobo.initZone(zone)
+    xi.rentalChocobo.initZone(zone)
 
     xi.xispal.onDarkKnightInitialize(zone)
     xi.xispal.onSummonerInitialize(zone)

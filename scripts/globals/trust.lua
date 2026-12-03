@@ -342,34 +342,34 @@ xi.trust.canCast = function(caster, spell, notAllowedTrustIds)
                 caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
                 return -1
             -- Check not allowed trust combinations (Shantotto I vs Shantotto II)
-            elseif type(notAllowedTrustIds) == 'number' then
-                if member:getTrustID() == notAllowedTrustIds then
-                    caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
-                    return -1
-                end
-            elseif type(notAllowedTrustIds) == 'table' then
-                for _, v in pairs(notAllowedTrustIds) do
-                    if member:getTrustID() == v then
-                        caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
-                        return -1
-                    end
-                end
+            -- elseif type(notAllowedTrustIds) == 'number' then
+            --     if member:getTrustID() == notAllowedTrustIds then
+            --         caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
+            --         return -1
+            --     end
+            -- elseif type(notAllowedTrustIds) == 'table' then
+            --     for _, v in pairs(notAllowedTrustIds) do
+            --         if member:getTrustID() == v then
+            --             caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
+            --             return -1
+            --         end
+            --     end
             end
 
 			-- Check not allowed trust combinations
-			if type(notAllowedTrustIds) == 'number' then
-				if member:getTrustID() == notAllowedTrustIds then
-					caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
-					return -1
-				end
-			elseif type(notAllowedTrustIds) == 'table' then
-				for _, v in pairs(notAllowedTrustIds) do
-					if member:getTrustID() == v then
-						caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
-						return -1
-					end
-				end
-			end
+			-- if type(notAllowedTrustIds) == 'number' then
+			-- 	if member:getTrustID() == notAllowedTrustIds then
+			-- 		caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
+			-- 		return -1
+			-- 	end
+			-- elseif type(notAllowedTrustIds) == 'table' then
+			-- 	for _, v in pairs(notAllowedTrustIds) do
+			-- 		if member:getTrustID() == v then
+			-- 			caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
+			-- 			return -1
+			-- 		end
+			-- 	end
+			-- end
 
 			numTrusts = numTrusts + 1
 		end

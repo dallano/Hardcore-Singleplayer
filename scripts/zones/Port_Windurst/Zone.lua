@@ -12,8 +12,6 @@ local ID = zones[xi.zone.PORT_WINDURST]
 local zoneObject = {}
 
 zoneObject.onInitialize = function(zone)
-    xi.server.setExplorerMoogles(ID.npc.EXPLORER_MOOGLE)
-
     -- Phalanx Frog Tele
     local frogPos = { x = -218.925, y = -8.18, z = 221.79, rot = 64 }
     xi.xispteleport.spawnFrog(zone, frogPos)

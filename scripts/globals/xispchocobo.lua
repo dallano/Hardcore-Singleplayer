@@ -78,15 +78,15 @@ local dialogue1 =
 
             local colorChance = math.random(1, 100)
             if colorChance <= 3 then
-                playerArg:setCharVar('[XISP]chocoColor', 2) -- Black   3% chance
+                playerArg:setCharVar('[XISP]chocoColor', 1) -- Black   3% chance
             elseif colorChance <= 8 then
-                playerArg:setCharVar('[XISP]chocoColor', 4) -- Blue    5% chance
+                playerArg:setCharVar('[XISP]chocoColor', 2) -- Blue    5% chance
             elseif colorChance <= 13 then
-                playerArg:setCharVar('[XISP]chocoColor', 6) -- Red     5% chance
+                playerArg:setCharVar('[XISP]chocoColor', 3) -- Red     5% chance
             elseif colorChance <= 18 then
-                playerArg:setCharVar('[XISP]chocoColor', 8) -- Green   5% chance
+                playerArg:setCharVar('[XISP]chocoColor', 4) -- Green   5% chance
             else
-                playerArg:setCharVar('[XISP]chocoColor', 1) -- Normal 82% chance
+                playerArg:setCharVar('[XISP]chocoColor', 0) -- Normal 82% chance
             end
 
             xi.xispchocobo.spawnChocobo(playerArg, playerArg:getZone())
@@ -515,9 +515,14 @@ xi.xispchocobo.chocoboTrigger = function(player, choco)
                         largeBeak   = false,
                         fullTail    = false,
                         largeTalons = false,
+                        color       = playerArg:getCharVar('[XISP]chocoColor')
                     }
 
-                    if playerArg:getCharVar('[XISP]chocoboTimer') > GetSystemTime() then -- Timer set when getting off mount
+                     -- Timer set in mounted.lua
+                    if
+                        playerArg:getGMLevel() == 0 and
+                        playerArg:getCharVar('[XISP]chocoboTimer') > GetSystemTime()
+                    then
                         local chocoTimer = player:getCharVar('[XISP]chocoboTimer') - GetSystemTime()
                         local minutes    = math.floor(chocoTimer / 60)
                         local seconds    = chocoTimer % 60
@@ -527,7 +532,7 @@ xi.xispchocobo.chocoboTrigger = function(player, choco)
                     end
 
                     -- This line registers the player's chocobo as the player's mount
-                    playerArg:registerChocobo(playerArg:getCharVar('[XISP]chocoColor'), traits)
+                    playerArg:registerChocobo(traits)
 
                     playerArg:addStatusEffect(xi.effect.MOUNTED, { power = xi.mount.CHOCOBO, duration = 3600, origin = playerArg, subPower = 64, silent = true })
                     choco:setBehavior(bit.band(choco:getBehavior(), bit.bnot(xi.behavior.NO_DESPAWN)))
@@ -626,11 +631,6 @@ xi.xispchocobo.spawnChocobo = function(player)
 
     player:setCharVar('[XISP]chocoboSpawned', 1)
 
-    -- Don't spawn chocobo if player is mounted
-    if player:hasStatusEffect(xi.effect.MOUNTED) then
-        return
-    end
-
     if player:getCharVar('[XISP]hasChocobo') == 1 then
         local look       = '0x0700200000000000000000000000000000000000' -- Default yellow chocobo
         local pos        = player:getPos()
@@ -652,7 +652,7 @@ xi.xispchocobo.spawnChocobo = function(player)
 
         -- Don't spawn if mounted OR baby / teen and in a dungeon
         if
-            player:getStatusEffect(xi.effect.MOUNTED) ~= nil or
+            player:hasStatusEffect(xi.effect.MOUNTED) or
             (zone and zone:getTypeMask() == xi.zoneType.DUNGEON) or -- No chocobos in dungeons.
             (chocoStage >= 20 and not player:canUseMisc(xi.zoneMisc.MOUNT)) -- No adults in zones they're not allowed in
         then
@@ -661,13 +661,13 @@ xi.xispchocobo.spawnChocobo = function(player)
 
         -- Check for color overrides (Teen)
         if chocoStage >= 10 and chocoStage < 20 then
-            if color == 2 then -- Black
+            if color == 1 then -- Black
                 babyLook = 1999
-            elseif color == 4 then -- Blue
+            elseif color == 2 then -- Blue
                 babyLook = 2000
-            elseif color == 6 then -- Red
+            elseif color == 3 then -- Red
                 babyLook = 2001
-            elseif color == 8 then -- Green
+            elseif color == 4 then -- Green
                 babyLook = 2002
             else
                 babyLook = 1998 -- Normal Teen
@@ -675,13 +675,13 @@ xi.xispchocobo.spawnChocobo = function(player)
 
         -- Check for color overrides (Adult)
         elseif chocoStage >= 20 then
-            if color == 2 then
+            if color == 1 then
                 look = '0x0700210000000000000000000000000000000000' -- Black
-            elseif color == 4 then
+            elseif color == 2 then
                 look = '0x0700220000000000000000000000000000000000' -- Blue
-            elseif color == 6 then
+            elseif color == 3 then
                 look = '0x0700230000000000000000000000000000000000' -- Red
-            elseif color == 8 then
+            elseif color == 4 then
                 look = '0x0700240000000000000000000000000000000000' -- Green
             end
         end

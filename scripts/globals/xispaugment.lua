@@ -1,22 +1,13 @@
 xi = xi or {}
 xi.augment = xi.augment or {}
 
-local menu1     = {}
-local dialogue1 = {}
-local menu2     = {}
-local dialogue2 = {}
-local menu3     = {}
-local dialogue3 = {}
-local menu4     = {}
-local dialogue4 = {}
-
-menu1 =
+local menu1 =
 {
     title = 'Attach this enchantment?',
     options = {},
 }
 
-dialogue1 =
+local dialogue1 =
 {
     {
         "Let's do it!",
@@ -83,13 +74,13 @@ dialogue1 =
     },
 }
 
-menu2 =
+local menu2 =
 {
     title = 'Take your equipment back?',
     options = {},
 }
 
-dialogue2 =
+local dialogue2 =
 {
     {
         "Yes, please.",
@@ -152,13 +143,13 @@ dialogue2 =
     },
 }
 
-menu3 =
+local menu3 =
 {
     title = "What's the plan?",
     options = {},
 }
 
-dialogue3 =
+local dialogue3 =
 {
     {
         "Reset Equipment",
@@ -182,13 +173,13 @@ dialogue3 =
     },
 }
 
-menu4 =
+local menu4 =
 {
     title = 'Are you positive?!',
     options = {},
 }
 
-dialogue4 =
+local dialogue4 =
 {
     {
         "Yes, do it.",
@@ -382,7 +373,7 @@ xi.augment.onAugmentTrigger = function(player, npc)
             npc:setLocalVar('dialogueLock', 1)
             player:printToPlayer("Ho ho! Well now, what's this? A fresh face with a good head on their shoulders! Welcome, welcome!", 0, npc:getPacketName())
             player:printToPlayer("The name's Orin, but people know me as the Wiseman. Spent my younger days enchanting blades for the Royal Knights.", 0, npc:getPacketName())
-            player:timer(8000, function(playerArg)
+            player:timer(2000, function(playerArg)
                 playerArg:printToPlayer("These days, I keep it simple. Helping adventurers like yourself bring a bit of magic into their gear", 0, npc:getPacketName())
                 playerArg:printToPlayer("Enchantments, augments, and the occasional curious trinket. If it glows, I know how to make it glow brighter!", 0, npc:getPacketName())
                 npc:setLocalVar('dialogueLock', 0)

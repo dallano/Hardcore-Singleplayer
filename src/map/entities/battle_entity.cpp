@@ -336,7 +336,7 @@ auto CBattleEntity::UpdateSpeed(bool run) -> uint8
     int16 outputSpeed = 0;
 
     // Mount speed. Independent from regular speed and unaffected by most things.
-    if (isMounted())
+    if (isMounted() && dynamic_cast<const CCharEntity*>(this) != nullptr)
     {
         outputSpeed = settings::get<uint8>("map.MOUNT_SPEED") / 2;
 

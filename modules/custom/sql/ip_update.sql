@@ -1,1 +1,1 @@
-UPDATE `zone_settings` SET zoneip = '38.192.64.212' WHERE zoneip = '127.0.0.1'
+UPDATE `zone_settings` SET zoneip = '45.44.98.183'

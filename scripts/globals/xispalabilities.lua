@@ -45,8 +45,7 @@ xi.xispal.weaponSkills =
         { id = 56, lvl = 71, questRequired = true,  priority = true, }, -- Ground Strike
         { id = 55, lvl = 65, questRequired = false, priority = true, }, -- Spinning Slash
         { id = 53, lvl = 55, questRequired = false, priority = false }, -- Crescent Moon
-        { id = 48, lvl = 9,  questRequired = false, priority = false }, -- Power Slash
-        { id = 59, lvl = 3,  questRequired = false, priority = false }, -- Hard Slash
+        { id = 48, lvl = 3,  questRequired = false, priority = false }, -- Hard Slash
     },
 
     [xi.job.SAM] =

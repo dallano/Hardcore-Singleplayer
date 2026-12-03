@@ -14,7 +14,3 @@ UPDATE `mob_pools` SET `spellList` = 7    WHERE `poolid` = 5918; -- Ninjas
 
 -- Convert SMN jobs
 UPDATE `mob_pools` SET `mJob` = 13, `sJob` = 3 WHERE `poolid` IN (5961, 5935); -- Kukki-Chebukki
-
--- Other Trust Changes
-UPDATE `mob_pools` SET `cmbSkill` = 2   WHERE `poolid` = 5901; -- Give Nanna-Mihgo (Thief Trust) dual wield
-UPDATE `mob_pools` SET `cmbDelay` = 480 WHERE `poolid` IN (5901, 5930); -- Give Nanna-Mihgo (Thief Trust) dual wield

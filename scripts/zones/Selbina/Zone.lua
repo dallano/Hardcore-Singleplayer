@@ -7,7 +7,6 @@ local ID = zones[xi.zone.SELBINA]
 local zoneObject = {}
 
 zoneObject.onInitialize = function(zone)
-    xi.server.setExplorerMoogles(ID.npc.EXPLORER_MOOGLE)
     InitializeFishingContestSystem()
 
     local pos = { x = 10.410, y = -14.558, z = 62.831, rot = 250 }

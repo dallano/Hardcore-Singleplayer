@@ -38,11 +38,7 @@
 #
 # Live example:
 
-# File root of modules
-renamer
-
 # Individual modules
-custom/commands/
 custom/lua/test_npcs_in_gm_home.lua
 
 # Custom IP Logger
@@ -56,7 +52,6 @@ era/sql/abyssea/era_abilities_enmity.sql
 era/sql/abyssea/era_spell_enmity.sql
 era/sql/rov/spell_adjustments.sql
 era/sql/soa/spell_adjustments.sql
-era/sql/soa/pre_2014_skill_ranks.sql
 era/sql/wotg/spell_adjustments.sql
 era/sql/wotg/mob_droplist_removal.sql
 era/sql/wotg/automaton.sql

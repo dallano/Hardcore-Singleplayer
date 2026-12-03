@@ -53,8 +53,6 @@ xi.xispal.checkKnightRequirements = function(player, isAdvanced, table)
 end
 
 xi.xispal.checkMageRequirements = function(player, isAdvanced, table)
-    local flag = false
-
     if player:getCharVar('[XISP]squireProg') < 7 then
         return false
     end
@@ -64,15 +62,15 @@ xi.xispal.checkMageRequirements = function(player, isAdvanced, table)
             player:hasCompletedQuest(table.quest[1], table.quest[2]) and
             player:getRank(player:getNation()) >= 4
         then
-            flag = true
+            return true
         end
     else
         if player:getRank(player:getNation()) >= 4 then
-            flag = true
+            return true
         end
     end
 
-    return flag
+    return false
 end
 
 xi.xispal.setKnight = function(player, table)
@@ -322,7 +320,7 @@ xi.xispal.checkPet = function(pal, player)
 end
 
 xi.xispal.onMobSpawn = function(pal, player, table, zoneTable)
-    if not player or not table then
+    if not player or not table or not pal then
         return
     end
 
@@ -363,6 +361,10 @@ xi.xispal.onMobSpawn = function(pal, player, table, zoneTable)
 end
 
 xi.xispal.onSquireSpawn = function(pal)
+    if not pal then
+        return
+    end
+
     pal:hideName(true)
     pal:setStatus(xi.status.INVISIBLE)
 
@@ -490,9 +492,7 @@ xi.xispal.onKnightSpawn = function(pal, player, table)
     if job == xi.job.THF then
         if lvl >= 45 then
             THPower = 2
-            attp = -40
         else
-            attp = -30
             THPower = 1
         end
 
@@ -561,29 +561,34 @@ xi.xispal.onMobRoam = function(pal, player)
         distance = 10
     end
 
-    if player then
-        xi.xispal.rest(pal, player)
-        xi.xispal.checkPet(pal, player)
-        xi.xispal.checkMagic(pal, player)
+    if pal:getAnimation() == 5 then
+        xi.xispfollow.follow(pal, player)
+    else
+        if player then
+            xi.xispal.rest(pal, player)
+            xi.xispal.checkPet(pal, player)
+            xi.xispal.checkMagic(pal, player)
 
-        if pal:getLocalVar('isMelee') == 0 then
-            xi.xispal.checkAbilities(pal, player, job)
+            if pal:getLocalVar('isMelee') == 0 then
+                xi.xispal.checkAbilities(pal, player, job)
 
-            if target ~= nil then
-                xi.xispfollow.keepDistance(pal, target, distance)
+                if target ~= nil then
+                    xi.xispfollow.keepDistance(pal, target, distance)
+                else
+                    xi.xispfollow.follow(pal, player)
+                end
             else
-                xi.xispfollow.follow(pal, player)
+                if target ~= nil then
+                    pal:engage(target:getTargID())
+                else
+                    xi.xispfollow.follow(pal, player) -- Rest logic is needed before follow
+                end
             end
         else
-            if target ~= nil then
-                pal:engage(target:getTargID())
-            else
-                xi.xispfollow.follow(pal, player) -- Rest logic is needed before follow
-            end
+            DespawnMob(pal:getID())
         end
-    else
-        DespawnMob(pal:getID())
     end
+
 end
 
 xi.xispal.onMobEngage = function(pal, target, player)
@@ -591,12 +596,6 @@ end
 
 xi.xispal.onMobFight = function(pal, target, player)
     local job = pal:getMainJob()
-
-    -- Fix not approaching target
-    if pal:checkDistance(target) > 10 then
-        local pos = target:getPos()
-        pal:pathTo(pos.x, pos.y, pos.z, bit.bor(xi.pathflag.RUN, xi.pathflag.SCRIPT))
-    end
 
     xi.xispal.checkMagic(pal, player)
     xi.xispal.checkAbilities(pal, player, job)

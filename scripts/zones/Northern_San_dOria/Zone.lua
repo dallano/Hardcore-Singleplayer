@@ -15,8 +15,6 @@ local ID = zones[xi.zone.NORTHERN_SAN_DORIA]
 local zoneObject = {}
 
 zoneObject.onInitialize = function(zone)
-    xi.server.setExplorerMoogles(ID.npc.EXPLORER_MOOGLE)
-
     zone:registerCuboidTriggerArea(1, -7, -3, 110, 7, -1, 155)
     quests.ffr.initZone(zone) -- register trigger areas 2 through 6
 

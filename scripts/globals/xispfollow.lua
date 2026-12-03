@@ -27,30 +27,44 @@ xi.xispfollow.follow = function(entity, player)
     local pos        = entity:getPos()
     local dist       = 10
 
-    if entity:getLocalVar('[XISP]isPal') == 1 and entity:getLocalVar('[XISP]isChocobo') == 0 then
-        dist = 5
-    end
-
     -- Match leader's speed
     entity:setBaseSpeed(player:getBaseSpeed())
+
+    -- Handle chocobo and speed logic
+    if entity:getLocalVar('[XISP]isPal') == 1 and entity:getLocalVar('[XISP]isChocobo') == 0 then
+        dist = 5
+
+        if player:getAnimation() == xi.animation.CHOCOBO and entity:getAnimation() == xi.animation.NONE then
+            entity:setBaseSpeed(xi.settings.map.MOUNT_SPEED)
+            entity:delStatusEffect(xi.effect.HEALING)
+            entity:setAnimation(xi.animation.CHOCOBO)
+            dist = 7 -- Extra distance while mounted
+
+        elseif player:getAnimation() == xi.animation.NONE and entity:getAnimation() == xi.animation.CHOCOBO then
+            entity:setLocalVar('[XISP]canRest', GetSystemTime() + 7)     -- Add rest delay
+            entity:setLocalVar('[XISP]spellRecast', GetSystemTime() + 7) -- Add magic cast delay
+            entity:setAnimation(xi.animation.NONE)
+        end
+    end
 
     -- Teleport to player if far away
     if entity:checkDistance(player) > 40 then
         entity:setPos(posX, lPos.y, posZ)
         entity:setLocalVar('isMoving', 1)
-        entity:pathTo(posX, lPos.y, posZ, xi.pathflag.SCRIPT)
+        entity:pathTo(posX, lPos.y, posZ)
         return
     end
 
     -- Update movement parameters
     if entity:checkDistance(player) > dist then
         entity:setLocalVar('isMoving', 1)
+        entity:setLocalVar('[XISP]canRest', GetSystemTime() + 3)
 
         if entity:getLocalVar('[XISP]isResting') == 1 then
             return
         end
 
-        entity:pathTo(posX, lPos.y, posZ) -- entity:pathTo(posX, lPos.y, posZ, bit.bor(xi.pathflag.RUN, xi.pathflag.SCRIPT))
+        entity:pathTo(posX, lPos.y, posZ)
     else
         entity:setLocalVar('isMoving', 0)
         entity:pathTo(pos.x, pos.y, pos.z)
@@ -58,18 +72,23 @@ xi.xispfollow.follow = function(entity, player)
 
     if entity:getLocalVar('[XISP]isResting') == 0 and entity:getLocalVar('isMoving', 0) then
         for _, member in pairs(party) do
-            if
-                member and
-                member ~= entity and
-                entity:checkDistance(member) <= 0.5
-            then
-                local lPos = member:getPos()
-                local posX, posZ = xi.xisp.getPointAroundLoc(lPos, 4, 4)
-                entity:setBaseSpeed(20) -- Walk speed
+            if member and member ~= entity then
+                local clusterDistance = 0.5
 
-                entity:setLocalVar('[XISP]isMoving', 1)
-                entity:pathTo(posX, lPos.y, posZ)
-                break
+                if entity:getAnimation() == xi.animation.CHOCOBO then
+                    clusterDistance = 1
+                end
+
+                if entity:checkDistance(member) <= clusterDistance then
+                    local lPos = member:getPos()
+                    local posX, posZ = xi.xisp.getPointAroundLoc(lPos, 4, 4)
+                    entity:setBaseSpeed(20) -- Walk speed
+
+                    entity:setLocalVar('[XISP]isMoving', 1)
+                    entity:pathTo(posX, lPos.y, posZ)
+                    break
+                end
+
             end
         end
     end

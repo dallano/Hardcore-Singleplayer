@@ -184,6 +184,8 @@ xi.alphamob.spawnAlpha = function(mob, player, optParams)
             alphaLvl  = alphaLvl - 1
         end
 
+        alphaLvl = math.min(math.max(alphaLvl, 3), 85)
+
         local alpha = zone:insertDynamicEntity({
             objtype               = xi.objType.MOB,
             name                  = alphaData.name[math.random(1, #alphaData.name)],

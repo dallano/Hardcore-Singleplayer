@@ -140,7 +140,7 @@ xi.xispal.spawnSquire = function(player, zone)
         end,
 
         onMobSpawn = function(pal)
-            if not player or not table then
+            if not player or not table or not pal then
                 return
             end
 
@@ -152,27 +152,29 @@ xi.xispal.spawnSquire = function(player, zone)
 
             pal:setRoamFlags(xi.roamFlag.SCRIPTED)
 
+            -- Update appearance for players so they're not naked
+            local master = GetPlayerByID(pal:getLocalVar('[XISP]ownerID'))
             local zone = player:getZone()
 
-            -- Update appearance for players so they're not naked
-            player:timer(4000, function(playerArg)
-                pal:setStatus(xi.status.NORMAL)
-                pal:hideName(false)
+            if master and zone then
+                master:timer(6000, function(masterArg)
+                        pal:setStatus(xi.status.NORMAL)
+                        pal:hideName(false)
 
-                pal:setMobMod(xi.mobMod.DONT_ROAM_HOME, 1)
-                pal:setMobMod(xi.mobMod.ROAM_DISTANCE, 0)
-                pal:setMobMod(xi.mobMod.NO_DESPAWN, 1)
-                pal:setMobMod(xi.mobMod.ROAM_COOL, 0)
-                pal:setMobMod(xi.mobMod.NO_REST, 1)
+                        pal:setMobMod(xi.mobMod.DONT_ROAM_HOME, 1)
+                        pal:setMobMod(xi.mobMod.ROAM_DISTANCE, 0)
+                        pal:setMobMod(xi.mobMod.NO_DESPAWN, 1)
+                        pal:setMobMod(xi.mobMod.ROAM_COOL, 0)
+                        pal:setMobMod(xi.mobMod.NO_REST, 1)
 
-                local zonePlayers = zone:getPlayers()
-
-                for _, nearbyPlayer in pairs(zonePlayers) do
-                    if nearbyPlayer:checkDistance(pal) <= 50 then
-                        nearbyPlayer:sendEntityUpdateToPlayer(pal, xi.entityUpdate.ENTITY_SPAWN, xi.updateType.UPDATE_LOOK)
+                    for _, nearbyPlayer in pairs(zone:getPlayers()) do
+                        if nearbyPlayer:checkDistance(pal) <= 50 then
+                            nearbyPlayer:sendEntityUpdateToPlayer(pal, xi.entityUpdate.ENTITY_SPAWN, xi.updateType.UPDATE_LOOK)
+                        end
                     end
-                end
-            end)
+                end)
+            end
+
         end,
 
         onMobRoam = function(pal)

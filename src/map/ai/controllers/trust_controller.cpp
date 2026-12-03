@@ -32,6 +32,7 @@
 #include "player_controller.h"
 #include "recast_container.h"
 #include "utils/charutils.h"
+#include "lua/luautils.h"
 
 namespace
 {
@@ -158,10 +159,10 @@ auto CTrustController::DoCombatTick(timer::time_point tick) -> Task<void>
             }
         }
 
-        if (hasEnmity)
-        {
+        // if (hasEnmity)
+        // {
             // PTrust->PAI->Internal_ChangeTarget(PMaster->GetBattleTargetID());
-        }
+        // }
     }
 
     // If busy, don't run around!

@@ -19,8 +19,8 @@ itemObject.onItemEquip = function(target, item)
             attacker:getQuestStatus(xi.questLog.BASTOK, xi.quest.id.bastok.BLADE_OF_DEATH) == xi.questStatus.QUEST_ACCEPTED) and
             attacker:getCharVar('ChaosbringerKills') < 200
         then
-            player:incrementCharVar('ChaosbringerKills', 1)
-            player:printToPlayer(string.format(player:getCharVar('ChaosbringerKills') .. ' / 200 souls harvested.'))
+            attacker:incrementCharVar('ChaosbringerKills', 1)
+            attacker:printToPlayer(string.format(attacker:getCharVar('ChaosbringerKills') .. ' / 200 souls harvested.'))
         end
     end)
 end

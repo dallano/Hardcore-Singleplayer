@@ -28,8 +28,6 @@ zoneObject.onGameHour = function(zone)
 end
 
 zoneObject.onInitialize = function(zone)
-    xi.server.setExplorerMoogles(ID.npc.EXPLORER_MOOGLE)
-
     local pos = { x = 6.227, y = -4, z = 71.940, rot = 128 }
     xi.xispteleport.spawnFrog(zone, pos)
     zone:registerCuboidTriggerArea(493, -12.7, -6.6, -16.4, 9.8, 0.1, 1.8) -- Boat boarding area

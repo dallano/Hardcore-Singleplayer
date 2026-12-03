@@ -14,7 +14,6 @@ xi.server.onJSTMidnight = function()
 end
 
 xi.server.onTimeServerTick = function()
-    xi.chocobo.onTimeServerTick()
     xi.dragon.spawnHandler()
     xi.rentalChocobo.onTimeServerTick()
 end
@@ -36,17 +35,6 @@ xi.server.getServerMessage = function(language)
     end
 
     return serverMessage
-end
-
-xi.server.setExplorerMoogles = function(moogleId)
-    if xi.settings.main.EXPLORER_MOOGLE_LV ~= 0 then
-        local npc = GetNPCByID(moogleId)
-        if npc == nil then
-            printf('SetExplorerMoogles: Error trying to load undefined npc (%d)', moogleId)
-        else
-            npc:setStatus(0)
-        end
-    end
 end
 
 return xi.server

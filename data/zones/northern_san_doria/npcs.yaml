@@ -4543,7 +4543,7 @@ npcs:
       animation_sub:  1
       moving:        21
     widescan: true
-    content:  wotg
+    content:  rov
 
   17723649:
     script:       mgtest

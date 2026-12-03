@@ -88,12 +88,12 @@ xi.xispal.youngSquireChat = function(player, pal)
 end
 
 xi.xispal.onSquireTrigger = function(player, pal)
-    local baseMenu, jobMenu = {}
-    local meleeMenu, meleeMenu2, meleeMenu3 = {}
-    local songMenu1, songMenu2 = {}
-    local magicMenu, magicMenu2, magicMenu3 = {}
-    local pldOption, drkOption, drgOption, samOption = {}
-    local smnOption, brdOption = {}
+    local baseMenu, jobMenu = {}, {}
+    local meleeMenu, meleeMenu2, meleeMenu3 = {}, {}, {}
+    local songMenu1, songMenu2 = {}, {}
+    local magicMenu, magicMenu2, magicMenu3 = {}, {}, {}
+    local pldOption, drkOption, drgOption, samOption = {}, {}, {}, {}
+    local smnOption, brdOption = {}, {}
     local squireName = xi.xispal.squireName[player:getCharVar('[XISP]squireName')]
     local songNames =
     {
