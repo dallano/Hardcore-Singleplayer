@@ -27,7 +27,7 @@ entity.onTrigger = function(player, npc)
     }
 
     player:showText(npc, zones[xi.zone.PORT_WINDURST].text.ARORO_SHOP_DIALOG)
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierBlackMagic, xi.fameArea.WINDURST)
+    xi.shop.general(player, stock, xi.fameArea.WINDURST)
 end
 
 return entity

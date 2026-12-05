@@ -251,6 +251,8 @@ traits:
         1: {level: 35, content: soa}
         2: {level: 65, content: soa}
         3: {level: 95, content: soa}
+      mnk:
+        1: {level: 14, content: toau}
 
   auto_refresh:
     id: 10
@@ -263,6 +265,8 @@ traits:
       smn:
         1: 25
         2: {level: 90, content: abyssea}
+      drk:
+        1: {level: 35, content: toau}
 
   rapid_shot:
     id: 11
@@ -381,8 +385,8 @@ traits:
       5: {dual_wield: 35}
     jobs:
       thf:
-        1: {level: 83, content: abyssea}
-        2: {level: 90, content: abyssea}
+        1: {level: 20, content: toau}
+        2: {level: 40, content: toau}
         3: {level: 98, content: abyssea}
       nin:
         1: 10
@@ -403,6 +407,8 @@ traits:
     jobs:
       thf:
         1: 15
+      cor:
+        1: 35
 
   gilfinder:
     id: 20
@@ -861,6 +867,8 @@ traits:
     jobs:
       thf:
         2: 45
+      cor:
+        2: 70
 
   treasure_hunter_iii:
     id: 65

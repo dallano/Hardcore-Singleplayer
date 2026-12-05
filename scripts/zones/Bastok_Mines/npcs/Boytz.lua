@@ -21,7 +21,6 @@ entity.onTrigger = function(player, npc)
         { xi.item.IRON_ARROW,              8, 3 },
         { xi.item.CROSSBOW_BOLT,           6, 3 },
         { xi.item.REPUBLIC_WAYSTONE,   10500, 3 },
-		-- 🔥 Added Ninja Tools --
         { xi.item.SHIHEI,              	 101, 3 },
         { xi.item.SAIRUI_RAN,          	 101, 3 },
 		{ xi.item.KAGINAWA,          	 101, 3 },
@@ -32,7 +31,6 @@ entity.onTrigger = function(player, npc)
         { xi.item.INOSHISHINOFUDA,     	 501, 3 },
         { xi.item.SHIKANOFUDA,         	 501, 3 },
         { xi.item.CHONOFUDA,             501, 3 },
-		-- 🔥 Added Ninja Tools --
     }
 
     -- Thief's tools.

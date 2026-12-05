@@ -12,16 +12,16 @@ entity.onTrigger = function(player, npc)
     {
         { xi.item.LEATHER_BELT,          425, 3 },
         { xi.item.LIZARD_BELT,          2700, 3 },
-        { xi.item.SILVER_BELT,         11172, 1 },
+        { xi.item.SILVER_BELT,         11172, 3 },
         { xi.item.CIRCLET,               160, 3 },
         { xi.item.ROBE,                  240, 3 },
         { xi.item.CUFFS,                 132, 3 },
         { xi.item.SLOPS,                 192, 3 },
         { xi.item.FLASK_OF_EYE_DROPS,   2595, 3 },
         { xi.item.ANTIDOTE,              316, 3 },
-        { xi.item.FLASK_OF_ECHO_DROPS,   800, 2 },
-        { xi.item.POTION,                910, 1 },
-        { xi.item.ETHER,                4832, 1 },
+        { xi.item.FLASK_OF_ECHO_DROPS,   800, 3 },
+        { xi.item.POTION,                910, 3 },
+        { xi.item.ETHER,                4832, 3 },
         { xi.item.PICKAXE,               200, 3 },
         { xi.item.HATCHET,               500, 3 },
     }
@@ -43,7 +43,7 @@ entity.onTrigger = function(player, npc)
     end
 
     player:printToPlayer('I sell proper tools. What you do with them is your responsibility.', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.ninjaEssentials, xi.fameArea.SANDORIA)
+    xi.shop.general(player, stock, xi.fameArea.SANDORIA)
 end
 
 return entity

@@ -22,7 +22,7 @@ entity.onTrigger = function(player, npc)
     }
 
     player:printToPlayer('Potions and helm tools only. Preparedness is not optional.', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierEssentials, xi.fameArea.SANDORIA)
+    xi.shop.general(player, stock, xi.fameArea.SANDORIA)
 end
 
 return entity

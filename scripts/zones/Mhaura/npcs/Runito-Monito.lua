@@ -23,7 +23,7 @@ entity.onTrigger = function(player, npc)
     }
 
     player:printToPlayer('Looking for the meanest weapons around?! I got em! Take a look!', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.lowTier2Weapons, xi.fameArea.WINDURST)
+    xi.shop.general(player, stock, xi.fameArea.WINDURST)
 end
 
 return entity

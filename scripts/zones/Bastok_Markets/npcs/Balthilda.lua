@@ -23,7 +23,7 @@ entity.onTrigger = function(player, npc)
     }
 
     player:showText(npc, zones[xi.zone.BASTOK_MARKETS].text.BALTHILDA_SHOP_DIALOG)
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierMageArmor, xi.fameArea.BASTOK)
+    xi.shop.general(player, stock, xi.fameArea.BASTOK)
 end
 
 return entity

@@ -25,10 +25,12 @@ entity.onTrigger = function(player, npc)
         { xi.item.BRASS_ROD,        724, 3 },
         { xi.item.ASH_STAFF,         67, 3 },
         { xi.item.ASH_POLE,         441, 3 },
+        { xi.item.WHITE_BELT,      1203, 3 },
+
     }
 
     player:printToPlayer('Forged in tears. Seasoned by destiny.', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.onionShop, xi.fameArea.BASTOK)
+    xi.shop.general(player, stock, xi.fameArea.BASTOK)
 end
 
 return entity

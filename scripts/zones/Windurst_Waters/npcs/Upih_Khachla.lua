@@ -24,7 +24,6 @@ entity.onTrigger = function(player, npc)
         { xi.item.PINCH_OF_TWINKLE_POWDER,  400, 3 },
         { xi.item.ONZ_OF_DESALINATOR,      4576, 3 },
         { xi.item.ONZ_OF_SALINATOR,        4576, 3 },
-		-- Added Ninja Tools --
         { xi.item.SHIHEI,              	    101, 3 },
         { xi.item.SAIRUI_RAN,          	    101, 3 },
 		{ xi.item.KAGINAWA,          	    101, 3 },
@@ -35,7 +34,6 @@ entity.onTrigger = function(player, npc)
         { xi.item.INOSHISHINOFUDA,     	    501, 3 },
         { xi.item.SHIKANOFUDA,         	    501, 3 },
         { xi.item.CHONOFUDA,                501, 3 },
-		-- Expensive Tools
         { xi.item.PICKAXE,               	15000, 3 },
 		{ xi.item.HATCHET,               	15000, 3 },
         { xi.item.SICKLE,                   15000, 3 },

@@ -25,7 +25,7 @@ entity.onTrigger = function(player, npc)
 
     player:printToPlayer('If a cape distracts you more than it protects, you chose poorly.', xi.msg.channel.SAY, npc:getName())
     player:printToPlayer('If something catches your eye, let me know.', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierMisc, xi.fameArea.SANDORIA)
+    xi.shop.general(player, stock, xi.fameArea.SANDORIA)
 end
 
 return entity

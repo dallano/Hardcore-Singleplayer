@@ -31,7 +31,7 @@ entity.onTrigger = function(player, npc)
 
     player:printToPlayer('Basic magic armor, taught by Master Nyelbert\'s principles, start here.', xi.msg.channel.SAY, npc:getName())
     player:printToPlayer('If you\'re looking for higher tier armors, you must speak with Graine in Mhaura or Falgima in Selbina.', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierMageArmor, xi.fameArea.SANDORIA)
+    xi.shop.general(player, stock, xi.fameArea.SANDORIA)
 end
 
 return entity

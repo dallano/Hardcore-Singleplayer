@@ -30,7 +30,7 @@ entity.onTrigger = function(player, npc)
 
     player:printToPlayer('Welcome to Helbort\'s Blades!', xi.msg.channel.SAY, npc:getName())
     player:printToPlayer('I sell steel meant for the hand, not the ego. Swing carefully.', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierMelee, xi.fameArea.SANDORIA)
+    xi.shop.general(player, stock, xi.fameArea.SANDORIA)
 end
 
 return entity

@@ -21,7 +21,6 @@ entity.onTrigger = function(player, npc)
         { xi.item.FLASK_OF_ECHO_DROPS,   832, 3 },
         { xi.item.POTION,                546, 3 },
         { xi.item.ETHER,                2025, 3 },
-        -- 🔥 Added Ninja Tools --
         { xi.item.SHIHEI,              	 101, 3 },
         { xi.item.SAIRUI_RAN,          	 101, 3 },
 		{ xi.item.KAGINAWA,          	 101, 3 },
@@ -32,11 +31,10 @@ entity.onTrigger = function(player, npc)
         { xi.item.INOSHISHINOFUDA,     	 501, 3 },
         { xi.item.SHIKANOFUDA,         	 501, 3 },
         { xi.item.CHONOFUDA,             501, 3 },
-		-- 🔥 Added Ninja Tools --
     }
 
     player:showText(npc, zones[xi.zone.BASTOK_MARKETS].text.OLWYN_SHOP_DIALOG)
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierEssentials, xi.fameArea.BASTOK)
+    xi.shop.general(player, stock, xi.fameArea.BASTOK)
 end
 
 return entity

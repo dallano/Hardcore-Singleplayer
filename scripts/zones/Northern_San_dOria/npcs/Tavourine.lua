@@ -29,7 +29,7 @@ entity.onTrigger = function(player, npc)
     }
 
     player:printToPlayer('These ranged weapons meet Royal Armory standards for initial training. Careless use reflects poorly on you.', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierRanged, xi.fameArea.SANDORIA)
+    xi.shop.general(player, stock, xi.fameArea.SANDORIA)
 end
 
 return entity

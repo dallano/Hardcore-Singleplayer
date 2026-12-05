@@ -33,7 +33,7 @@ entity.onTrigger = function(player, npc)
 
     player:printToPlayer('Hello!', xi.msg.channel.SAY, npc:getName())
     player:printToPlayer('Welcome to the only weaponry store in Bastok, the Dragon\'s Claws!', xi.msg.channel.SAY, npc:getName())
-    xi.shop.general(player, xi.shop.phalanxShops.lowTierMelee, xi.fameArea.BASTOK)
+    xi.shop.general(player, stock, xi.fameArea.BASTOK)
 end
 
 return entity

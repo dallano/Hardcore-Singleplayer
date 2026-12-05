@@ -30,6 +30,10 @@ xi.xispfollow.follow = function(entity, player)
     -- Match leader's speed
     entity:setBaseSpeed(player:getBaseSpeed())
 
+    if entity:getAnimation() == xi.animation.CHOCOBO then
+        entity:setBaseSpeed(xi.settings.map.MOUNT_SPEED)
+    end
+
     -- Handle chocobo and speed logic
     if entity:getLocalVar('[XISP]isPal') == 1 and entity:getLocalVar('[XISP]isChocobo') == 0 then
         dist = 5
